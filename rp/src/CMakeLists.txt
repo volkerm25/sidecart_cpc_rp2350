@@ -22,23 +22,16 @@ if (DEFINED ENV{PICOTOOL_OVERRIDE_DIR})
     endif()
 endif ()
 
-# If not specified, use pico_w as default board type
+# The Pico 2 W is the only board: the linker script is the RP2350's and the
+# LED is on the Wi-Fi chip.
 set(BOARD_TYPE $ENV{BOARD_TYPE})
 if(NOT BOARD_TYPE)
-    set(BOARD_TYPE "pico_w")
+    set(BOARD_TYPE "pico2_w")
+endif()
+if(NOT "${BOARD_TYPE}" STREQUAL "pico2_w")
+    message(FATAL_ERROR "Unknown BOARD_TYPE: ${BOARD_TYPE} (only pico2_w)")
 endif()
 set(PICO_BOARD ${BOARD_TYPE})
-
-# Determine board type macros
-if("${BOARD_TYPE}" STREQUAL "pico_w")
-    add_compile_definitions(BOARD_TYPE_PICO_W=1 BOARD_TYPE_PICO=0 BOARD_TYPE_CUSTOM16MB=0)
-elseif("${BOARD_TYPE}" STREQUAL "pico")
-    add_compile_definitions(BOARD_TYPE_PICO_W=0 BOARD_TYPE_PICO=1 BOARD_TYPE_CUSTOM16MB=0)
-elseif("${BOARD_TYPE}" STREQUAL "sidecartos_16mb")
-    add_compile_definitions(BOARD_TYPE_PICO_W=0 BOARD_TYPE_PICO=1 BOARD_TYPE_CUSTOM16MB=0)
-else()
-    message(FATAL_ERROR "Unknown BOARD_TYPE: ${BOARD_TYPE}")
-endif()
 
 # Resolve bundled Pico dependencies relative to the repo root so configure
 # works regardless of the active build directory.

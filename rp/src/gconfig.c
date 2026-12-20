@@ -1,8 +1,8 @@
 #include "include/gconfig.h"
 
-// The global settings are Booster's: it writes them and this app only reads
-// them. These defaults show only for a key missing from flash, so they match
-// Booster's own (booster/src/gconfig.c in Booster v2.4.1), in the same order.
+// The global settings, with Booster's keys and defaults
+// (booster/src/gconfig.c in Booster v2.4.1), in the same order. There is no
+// Booster on the Pico 2 W: main() writes these when the flash has none.
 static SettingsConfigEntry defaultEntries[] = {
     {PARAM_APPS_FOLDER, SETTINGS_TYPE_STRING, "/apps"},
     {PARAM_APPS_CATALOG_URL, SETTINGS_TYPE_STRING,
@@ -64,8 +64,7 @@ int gconfig_init(const char *currentAppName) {
                           CONFIG_BUFFER_SIZE, CONFIG_MAGIC_NUMBER,
                           CONFIG_VERSION_NUMBER);
 
-  // If the settings are not initialized, then we must initialize them with the
-  // default values in the Booster application
+  // Not in flash: main() saves the defaults
   if (err < 0) {
     DPRINTF("Error initializing settings.\n");
     return GCONFIG_INIT_ERROR;

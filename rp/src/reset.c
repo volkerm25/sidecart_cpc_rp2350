@@ -18,7 +18,7 @@ void reset_deviceAndEraseFlash() {
   // Erase the settings
   DPRINTF("Erasing the flash memory\n");
   settings_erase(gconfig_getContext());
-  DPRINTF("Erasing the app lookup table\n");
+  settings_erase(aconfig_getContext());
   sleep_ms(SEC_TO_MS);
 
   // Reset the device

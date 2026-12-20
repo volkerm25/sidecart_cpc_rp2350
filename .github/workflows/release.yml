@@ -64,7 +64,7 @@ jobs:
     # The Makefile's release-build target carries the app's UUID and the
     # 250 MHz and 1.15 V the emulator needs, and keeps the version in the
     # UF2's name, as the JSON's download link expects.
-    - name: Run - Build PICO_W release version
+    - name: Run - Build PICO2_W release version
       run: make release-build
 
     - name: Get current date

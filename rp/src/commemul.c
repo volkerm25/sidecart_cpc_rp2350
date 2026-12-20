@@ -30,10 +30,13 @@
 #define COMM_RING_SIZE_BYTES (1ul << COMM_RING_BITS)
 #define COMM_RING_WORDS (COMM_RING_SIZE_BYTES / sizeof(uint16_t))
 #define COMM_RING_MASK (COMM_RING_WORDS - 1u)
-#define COMM_DMA_TRANSFER_COUNT (0xFFFFFFFFu)
+// The RP2350's transfer count has 28 bits. The top 4 are a mode, and 0xF there
+// means endless: the count would stand still, and commemul_poll() reads from
+// it how many samples have arrived.
+#define COMM_DMA_TRANSFER_COUNT (0x0FFFFFFFu)
 // Re-arm the DMA channel once this many samples have been captured, long before
 // the transfer count runs out and capture stops.
-#define COMM_DMA_REARM_THRESHOLD (0x80000000u)
+#define COMM_DMA_REARM_THRESHOLD (0x08000000u)
 
 static uint16_t commRing[COMM_RING_WORDS]
     __attribute__((aligned(COMM_RING_SIZE_BYTES)));

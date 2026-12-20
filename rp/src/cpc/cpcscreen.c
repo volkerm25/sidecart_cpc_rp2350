@@ -607,11 +607,13 @@ void cpcscreen_startConverter(void) {
   // No drain: the launch leaves the FIFO empty, and core 1 may already have
   // posted its first line.
   multicore_fifo_clear_irq();
-  irq_set_exclusive_handler(SIO_IRQ_PROC0, fifoIrq);
-  irq_set_enabled(SIO_IRQ_PROC0, true);
+  irq_set_exclusive_handler(SIO_FIFO_IRQ_NUM(0), fifoIrq);
+  irq_set_enabled(SIO_FIFO_IRQ_NUM(0), true);
 }
 
-void cpcscreen_stopConverter(void) { irq_set_enabled(SIO_IRQ_PROC0, false); }
+void cpcscreen_stopConverter(void) {
+  irq_set_enabled(SIO_FIFO_IRQ_NUM(0), false);
+}
 
 void CPCSCREEN_RAM cpcscreen_postLine(int line) {
   multicore_fifo_push_blocking_inline((uint32_t)line);

@@ -68,11 +68,11 @@ jobs:
     - name: Date the build by its commit
       run: echo "RELEASE_DATE=$(git log -1 --format=%cd --date=format:'%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
 
-    - name: Build PICO_W ${{ matrix.build_type }} version, HTTPS ${{ matrix.https }}
+    - name: Build PICO2_W ${{ matrix.build_type }} version, HTTPS ${{ matrix.https }}
       env:
         APP_UUID: ${{ secrets.APP_UUID }}
         APP_DOWNLOAD_HTTPS: ${{ matrix.https }}
-      run: ./build.sh pico_w ${{ matrix.build_type }} ${APP_UUID:-44444444-4444-4444-8444-444444444444}
+      run: ./build.sh pico2_w ${{ matrix.build_type }} ${APP_UUID:-44444444-4444-4444-8444-444444444444}
 
     # To the log as well: the job summary cannot be read back through the API.
     - name: Build report

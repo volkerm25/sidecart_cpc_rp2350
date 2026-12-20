@@ -97,9 +97,7 @@
 // NOLINTBEGIN(readability-identifier-naming)
 extern unsigned int __flash_binary_start;
 extern unsigned int _rom_temp_start;
-extern unsigned int _booster_app_flash_start;
 extern unsigned int _config_flash_start;
-extern unsigned int _global_lookup_flash_start;
 extern unsigned int _global_config_flash_start;
 // The 64 KB cartridge window. An array of unknown size, not a scalar: code
 // reads and writes the whole window through this symbol, and a scalar

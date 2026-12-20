@@ -13,6 +13,7 @@
 
 // inclusw in the C file to avoid multiple definitions
 #include "aconfig.h"
+#include "blink.h"
 #include "chandler.h"
 #include "commemul.h"
 #include "cpcdisk.h"
@@ -57,7 +58,6 @@ static void cmdClear(const char *arg);
 static void cmdExit(const char *arg);
 static void cmdFirmware(const char *arg);
 static void cmdHelp(const char *arg);
-static void cmdBooster(const char *arg);
 static void cmdSettings(const char *arg);
 static void cmdPrint(const char *arg);
 static void cmdSave(const char *arg);
@@ -76,7 +76,6 @@ static const Command commands[] = {
     {"e", cmdExit},
     {"f", cmdFirmware},
     {"c", cmdCpc},
-    {"x", cmdBooster},
     {"?", cmdHelp},
     {"s", cmdSettings},
     {"settings", cmdSettings},
@@ -157,10 +156,6 @@ static void __not_in_flash_func(emul_pollTick)(void) {
 
 #define MENU_REFRESH_TIME_MS 1000
 
-// Should we reset the device, or jump to the booster app?
-// By default, we reset the device.
-static bool resetDeviceAtBoot = true;
-
 static void showTitle() {
   // The running clock and voltage, so it is obvious which build is on the
   // device.
@@ -229,7 +224,7 @@ static void menu(void) {
   // rows (the cursor wraps, then the newline).
   term_printString("\n");
   term_printString("[S]ettings | [F]irmware | [C]PC status\n");
-  term_printString("[E]xit desktop | [X] Back to Booster\n");
+  term_printString("[E]xit desktop\n");
   atariLine(atariLineShown, sizeof(atariLineShown));
   term_printString(atariLineShown);
   term_printString("\n");
@@ -344,15 +339,6 @@ void cmdFirmware(const char *arg) {
   SEND_COMMAND_TO_DISPLAY(DISPLAY_COMMAND_START);
 }
 
-void cmdBooster(const char *arg) {
-  menuScreenActive = false;
-  term_printString("Launching Booster app...\n");
-  term_printString("The computer will boot shortly...\n\n");
-  term_printString("If it doesn't boot, power it on and off.\n");
-  resetDeviceAtBoot = false;  // Jump to the booster app
-  keepActive = false;         // Exit the active loop
-}
-
 void cmdSettings(const char *arg) {
   menuScreenActive = false;
   term_cmdSettings(arg);
@@ -405,8 +391,6 @@ void cmdPutString(const char *arg) {
 // This section contains the functions that are called from the main loop
 
 static bool getKeepActive() { return keepActive; }
-
-static bool getResetDevice() { return resetDeviceAtBoot; }
 
 static void preinit() {
   // Initialize the terminal
@@ -591,8 +575,8 @@ void emul_start() {
   // Configure the SELECT button before anything slow (the SD card, the
   // network), so a press is seen from here on; its edge interrupt catches one
   // made while a wait cannot poll. A short press restarts the RP. A press held
-  // for SELECT_LONG_RESET is a factory reset: the global settings are erased
-  // and the RP restarts into Booster, which then clears every app's settings.
+  // for SELECT_LONG_RESET is a factory reset: the global and the app settings
+  // are erased and the RP restarts, which creates them with their defaults.
   select_configure();
   select_setResetCallback(reset_device);
   select_setLongResetCallback(emul_factoryReset);
@@ -781,7 +765,7 @@ void emul_start() {
 
   // 9. Send RESET computer command
   // Ok, so we are done with the setup but we want to reset the computer to
-  // reboot in the same microfirmware app or start the booster app
+  // reboot in the same microfirmware app
 
   emul_serviceFor(SLEEP_LOOP_MS);
   // We must reset the computer. Hold the command long enough for the ST's
@@ -789,20 +773,5 @@ void emul_start() {
   // otherwise keep the ST in its send, retrying, until the hold was over.
   SEND_COMMAND_TO_DISPLAY(DISPLAY_COMMAND_RESET);
   emul_serviceFor(SENTINEL_HOLD_MS);
-  if (getResetDevice()) {
-    // Reset the device
-    reset_device();
-  } else {
-    // Core 1 must not run from flash during the write, nor survive the jump.
-    cpchost_stop();
-    // Before jumping to the booster app, let's clean the settings
-    // Set emulation mode to 255 (setup menu)
-    settings_put_integer(aconfig_getContext(), ACONFIG_PARAM_MODE,
-                         APP_MODE_SETUP);
-    settings_save(aconfig_getContext(), true);
-
-    // Jump to the booster app
-    DPRINTF("Jumping to the booster app...\n");
-    reset_jump_to_booster();
-  }
+  reset_device();
 }
