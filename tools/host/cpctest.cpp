@@ -22,6 +22,9 @@
  * CPCTEST_SWAP=n:disc puts another disc into drive A before frame n, as
  * SPACE in the file menu does; more than one, separated by commas.
  *
+ * CPCTEST_WRITE=1 lets the CPC write to the disc images, which changes the
+ * files: use copies. Without it they are write-protected.
+ *
  * CPCTEST_STATE=n saves the state after frame n (or the first one after it
  * where that can be done), runs on to the end, loads it and runs the same
  * frames again: RAM, registers, picture and sound must come out the same.
@@ -446,6 +449,7 @@ int main(int argc, char **argv) {
       }
     }
   }
+  cpcdisk_flush();  // CPCTEST_WRITE=1: what the CPC wrote
   auto t1 = std::chrono::steady_clock::now();
   double us = std::chrono::duration<double, std::micro>(t1 - t0).count();
   std::printf("%d frames, %.1f us/frame on this PC\n", frames, us / frames);

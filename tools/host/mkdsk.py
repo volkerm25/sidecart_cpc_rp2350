@@ -6,6 +6,7 @@ the given files, for tools/host/cpctest. No Amstrad software involved.
   mkdsk.py [--extended] out.dsk NAME.EXT=hostfile ...
   mkdsk.py [--extended] out.dsk --hello
 
+Without files it writes an empty disc.
 --hello puts in HELLO.BAS, an ASCII BASIC program that spans two tracks and
 prints "HELLO FROM DISC" and, at its end, "END OK".
 --extended writes an extended DSK (EDSK) instead of a standard one.
@@ -101,7 +102,7 @@ def write(path, sectors, extended):
 def main(args):
     extended = '--extended' in args
     args = [a for a in args if a != '--extended']
-    if len(args) < 2:
+    if len(args) < 1:
         raise SystemExit(__doc__)
     files = []
     for spec in args[1:]:

@@ -69,6 +69,7 @@ static void cmdPutBool(const char *arg);
 static void cmdPutString(const char *arg);
 static void cmdCpc(const char *arg);
 static void emul_factoryReset(void);
+static void emul_restart(void);
 
 // Command table
 static const Command commands[] = {
@@ -158,7 +159,7 @@ static void emul_serviceFor(uint32_t ms) {
 #define DISK_LED_ACTIVE_MS 100  // flicker this long after an access
 #define DISK_LED_TOGGLE_MS 50
 
-// The LED is on while the app runs and flickers while the CPC reads its disc.
+// The LED is on while the app runs and flickers while the CPC uses its disc.
 static void emul_diskLedPoll(void) {
   static uint32_t seen;
   static absolute_time_t activeUntil;
@@ -397,6 +398,12 @@ void cmdPrint(const char *arg) {
 static void emul_factoryReset(void) {
   cpchost_stop();
   reset_deviceAndEraseFlash();
+}
+
+// SELECT: what the CPC has written to its disc goes to the card first.
+static void emul_restart(void) {
+  cpchost_stop();
+  reset_device();
 }
 
 void cmdSave(const char *arg) {
@@ -695,7 +702,7 @@ void emul_start() {
   // for SELECT_LONG_RESET is a factory reset: the global and the app settings
   // are erased and the RP restarts, which creates them with their defaults.
   select_configure();
-  select_setResetCallback(reset_device);
+  select_setResetCallback(emul_restart);
   select_setLongResetCallback(emul_factoryReset);
 
   // 5. Init the sd card

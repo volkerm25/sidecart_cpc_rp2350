@@ -42,6 +42,7 @@
 #define SC_RETURN 0x1C
 #define SC_SPACE 0x39
 #define SC_M 0x32
+#define SC_N 0x31
 #define SC_T 0x14
 #define SC_F7 0x41  // save the state
 #define SC_F8 0x42  // load it
@@ -161,7 +162,11 @@ static void render(void) {
   snprintf(text[0], COLS + 1, "Amstrad CPC %s%s - files in " CPC_FOLDER,
            cpcmachine_is6128() ? "6128" : "664",
            cpchost_isTurbo() ? " turbo" : "");
-  snprintf(text[1], COLS + 1, "Drive A: %.31s", disc ? disc : "empty");
+  if (disc != NULL && !cpcdisk_isWritable()) {
+    snprintf(text[1], COLS + 1, "Drive A: %.19s (read only)", disc);
+  } else {
+    snprintf(text[1], COLS + 1, "Drive A: %.31s", disc ? disc : "empty");
+  }
   speedLine(text[2], COLS + 1);
   if (fileCount == 0) {
     snprintf(text[LIST_FIRST_ROW], COLS + 1,
@@ -177,7 +182,7 @@ static void render(void) {
              (fileCount + LIST_ROWS - 1) / LIST_ROWS);
   }
   snprintf(text[22], COLS + 1, "%s", message);
-  snprintf(text[23], COLS + 1, "RETURN run  SPACE insert  F10/Esc back");
+  snprintf(text[23], COLS + 1, "RET run SPC insert N new disc F10 back");
   snprintf(text[24], COLS + 1, "E eject R reset M model T turbo Q quit");
   for (int i = 0; i < ROWS; i++) rows[i] = text[i];
   int invertRow =
@@ -280,6 +285,33 @@ static void insertSelected(bool run) {
   closeMenu();
 }
 
+static void showStatus(const char *text);
+
+// Make an empty disc, disc01.dsk or the next free number, and insert it.
+static void newDisc(void) {
+  char name[16];
+  char path[sizeof(CPC_FOLDER) + sizeof(name)];
+  FILINFO info;
+  int number = 1;
+  do {
+    snprintf(name, sizeof(name), "disc%02d.dsk", number);
+    snprintf(path, sizeof(path), CPC_FOLDER "/%s", name);
+  } while (f_stat(path, &info) == FR_OK && ++number <= 99);
+  insertedName[0] = '\0';  // cpcdisk_create empties the drive
+  const char *error = number > 99 ? "disc01 to disc99 are all there."
+                                  : cpcdisk_create(path);
+  if (error == NULL) error = insertDisc(name);
+  if (error != NULL) {
+    snprintf(message, sizeof(message), "%.40s", error);
+    return;
+  }
+  if (gameName[0] == '\0') strcpy(gameName, insertedName);
+  closeMenu();
+  char text[COLS + 1];
+  snprintf(text, sizeof(text), "New disc in drive A: %s", name);
+  showStatus(text);
+}
+
 static void showStatus(const char *text) {
   cpcscreen_setMessage(cpchost_font(), text);
   statusShown = true;
@@ -379,6 +411,10 @@ static void handleKey(uint8_t scancode) {
       switchModel();
       if (!menuOpen) return;
       break;
+    case SC_N:
+      newDisc();
+      if (!menuOpen) return;
+      break;
     case SC_T:
       cpchost_setTurbo(!cpchost_isTurbo());
       closeMenu();
@@ -401,6 +437,7 @@ static void handleKey(uint8_t scancode) {
 void cpcmenu_poll(void) {
   uint8_t scancode;
   while (cpcinput_nextKey(&scancode)) handleKey(scancode);
+  if (cpcdisk_consumeSaveError()) showStatus("Disc not saved: card full or broken?");
   if (statusShown &&
       absolute_time_diff_us(get_absolute_time(), statusUntil) <= 0) {
     statusShown = false;

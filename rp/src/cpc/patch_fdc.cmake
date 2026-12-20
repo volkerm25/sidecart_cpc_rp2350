@@ -36,4 +36,47 @@ fdc_replace(
     "active_track = cpcdisk_track(active_drive, active_drive->current_track, side);"
     6)
 
+# A sector that came from the CPC is in the cached track: cpcdisk saves it.
+fdc_replace(
+    "if (--FDC.buffer_count == 0) { // processed all data?"
+    "if (--FDC.buffer_count == 0) { // processed all data?
+               if (!(FDC.flags & SCAN_flag) && FDC.command[CMD_CODE] != 0x4d) {
+                  cpcdisk_written();
+               }"
+    1)
+# A sector of which the image holds only a part, or nothing, cannot be
+# written: the rest would go into the sectors after it.
+fdc_replace(
+    "if (sector) { // sector found
+      int sector_size;
+
+      sector->flags[0] = 0;"
+    "if (sector && sector->total_size >= (dword)(128 << (FDC.command[CMD_N] & 7))) {
+      int sector_size;
+
+      sector->flags[0] = 0;"
+    1)
+# Formatting: cpcdisk lays the track out in its buffer. Caprice32's code for
+# it, with new and delete, is never reached.
+fdc_replace(
+    "else if (FDC.command[CMD_CODE] == 0x4d) { // write ID command?"
+    "else if (FDC.command[CMD_CODE] == 0x4d) { // write ID command?
+                  if (!cpcdisk_format(pbGPBuffer, FDC.command[CMD_H],
+                                      FDC.command[CMD_C], FDC.command[CMD_R],
+                                      FDC.command[CMD_N])) {
+                     FDC.result[RES_ST0] |= 0x40; // AT
+                     FDC.result[RES_ST1] |= 0x02; // Not Writable
+                  }
+                  memcpy(&FDC.result[RES_C], FDC.buffer_endptr - 4, 4);
+                  FDC.result[RES_N] = FDC.command[CMD_C];
+                  FDC.phase = RESULT_PHASE;
+               }
+               else if (false) {"
+    1)
+# No sectors: take one ID, then cpcdisk_format refuses.
+fdc_replace(
+    "FDC.buffer_count = FDC.command[CMD_H] << 2;"
+    "FDC.buffer_count = (FDC.command[CMD_H] ? FDC.command[CMD_H] : 1) << 2;"
+    1)
+
 file(WRITE "${FDC_PATCHED}" "${source}")

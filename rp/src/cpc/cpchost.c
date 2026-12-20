@@ -148,6 +148,7 @@ bool cpchost_start(bool prefer6128) {
 void cpchost_stop(void) {
   cpcscreen_stopConverter();
   multicore_reset_core1();
+  cpcdisk_flush();
   hostRunning = false;
   pauseRequested = false;
   pausedNow = false;
@@ -166,6 +167,7 @@ void cpchost_setPaused(bool paused) {
   // Let the converter take the lines core 1 posted before it stopped.
   while (multicore_fifo_rvalid()) tight_loop_contents();
   if (pausedNow) cpcsound_silence();
+  cpcdisk_flush();
 }
 
 void cpchost_setTurbo(bool on) { turbo = on; }

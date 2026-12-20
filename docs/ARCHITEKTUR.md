@@ -262,8 +262,13 @@ Ziel: CRTC-Anteil von 23,7 ms auf ~1 ms, also ~9 ms pro Frame (~45 % Last).
   aktiv; core 0 liest ihn in `cpcdisk_poll` aus der Hauptschleife (`f_lseek`/`f_read`,
   Image bleibt offen). DSK (eine Trackgröße, Header 0x32) und EDSK (Größe pro Track ab
   0x34, Sektorgrößen im Track-Header) wie frank-cpc `load_dsk`.
-- **Schreibgeschützt:** `write_protected = 1`; Schreiben/Formatieren enden im FDC mit
-  „not writable“. Laufwerk B bleibt leer.
+- **Schreiben** (Fassung für den Pico 2 W): `patch_fdc.cmake` meldet jeden geschriebenen Sektor
+  mit `cpcdisk_written`. Core 1 ändert nur den Track-Puffer, core 0 schreibt ihn auf die Karte
+  (`cpcdisk_flush`): 200 ms nach dem letzten Sektor, sofort vor dem nächsten Track, im F10-Menü, beim
+  Discwechsel, bei Q und SELECT. Formatieren (`cpcdisk_format`) ersetzt Caprice32s `new`/`delete` und
+  bleibt im Platz, den der Track im Image hat; was nicht passt, wird abgelehnt.
+  Schreibgeschützt sind Images mit Nur-Lesen-Attribut und jedes nach einem Schreibfehler.
+  `cpcdisk_create` legt eine leere Disc an (Taste N). Laufwerk B bleibt leer.
 - **Menü** (`cpcmenu.c`, wie 800XL): F10 pausiert core 1 zwischen zwei Frames
   (`cpchost_setPaused`, bedient dabei offene Track-Wünsche), zeigt `.dsk` und `.rom` aus `/cpc`
   als Text mit dem CPC-Zeichensatz (`cpcscreen_showText`: Low-Res, Farbe 1 auf 0,
@@ -350,7 +355,7 @@ Ziel: CRTC-Anteil von 23,7 ms auf ~1 ms, also ~9 ms pro Frame (~45 % Last).
 2. **Bild zum ST** (Abschnitt 6a) – erledigt, 50 fps bei 44 % Last.
 3. **Eingabe** (Abschnitt 6b) – erledigt.
 4. **Discs** (Abschnitt 6c) – erledigt: Track-Cache, AMSDOS, DSK/EDSK von SD
-   (schreibgeschützt), Dateimenü, `RUN"` automatisch. Offen: Schreiben, Laufwerk B.
+   (beim RP2040 schreibgeschützt), Dateimenü, `RUN"` automatisch. Offen: Laufwerk B.
 5. **Ton** (Abschnitt 6d) – erledigt, einmal pro VBL. Offen: mehrfach pro Frame
    (MFP Timer A wie beim C64) für Sample-Wiedergabe.
 6. **Release v0.1.0** – README, CHANGELOG, Icon, Version, `/cpc` und `/cpc/roms`

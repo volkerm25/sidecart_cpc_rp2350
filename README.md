@@ -104,9 +104,13 @@ anyone in the network. From **F** on, Wi-Fi is off.
 /cpc/wifi.txt           your Wi-Fi, for updates (see above)
 ```
 
-**Discs:** DSK images, standard and extended (EDSK), in drive A. They are
-read only: a program that writes to its disc gets the answer of a
-write-protected disc.
+**Discs:** DSK images, standard and extended (EDSK), in drive A. The CPC can
+write to them: `SAVE` in BASIC, saved games and high scores change the image
+on the card. **Keep a copy of discs you care about**, or protect them: an
+image whose file has the read-only attribute (on Windows in the file's
+properties) is a write-protected disc for the CPC, and the F10 menu shows
+`(read only)` next to its name. **N** in the F10 menu makes an empty disc for
+your own files and saved games.
 
 **Expansion ROMs:** files of 16 KB, with or without an AMSDOS header, as
 they go into a ROM box on a real CPC. A program in several ROMs has one
@@ -141,6 +145,7 @@ Press **F**: the CPC starts on the ST with BASIC's `Ready`. Press
 | Cursor left / right | Page |
 | **Return** | Insert the disc or plug in the ROM, reset the CPC and start it |
 | **Space** | Insert the disc without a reset (the next disc of a game) |
+| **N** | Make an empty disc (`disc01.dsk`, `disc02.dsk`, ...) and insert it without a reset |
 | **E** | Empty drive A and take the ROMs out (which resets the CPC) |
 | **R** | Reset the CPC |
 | **M** | Change between CPC 6128 and CPC 664 (which resets the CPC) |
@@ -167,7 +172,7 @@ the 6128 if its ROM is there. The 664 has 128 KB too, as with a memory
 expansion. **F8** changes to the model a game was saved on.
 
 The green LED on the Pico is on while the app runs and flickers while the CPC
-reads its disc.
+uses its disc.
 
 The turbo shortens the waits in text adventures that load from the disc all
 the time. Music, games and the key repeat run twice as fast too. It stays on
@@ -186,6 +191,24 @@ inserted with **Space** counts as its next one. F8 puts back the disc that
 was in drive A when the state was saved. To go on with a game after
 switching on, start its disc with **Return** and press F8. A message at
 the top of the picture says what happened.
+
+### Writing to discs
+
+What the CPC writes is on the SD card about a fifth of a second later, at the
+latest when you open the F10 menu, change the disc or press SELECT. Before
+you switch the ST off, wait a second after the LED has stopped flickering.
+
+A game that asks for a disc for its saved games, such as The Guild of Thieves,
+gets one like this: when it says so, press **F10**, then **N** for a new disc
+(next time choose that disc and press **Space**), and then the key the game
+waits for. Put the game's disc back with **Space** when it asks for it.
+
+The new discs are formatted already (178 KB, AMSDOS data format). Programs that
+format discs work as long as the tracks fit into the image: an image does not
+grow, so a 40-track disc cannot become an 80-track one.
+
+If the SD card is full or cannot be written, the message `Disc not saved`
+appears and the disc counts as write-protected from then on.
 
 ### Keyboard
 
@@ -214,9 +237,7 @@ fire.
 ## What does not work yet
 
 - **CP/M Plus** has not been tried.
-- **Writing to discs.** Discs are read only, so games cannot store high
-  scores or saved games on them; F7 and F8 save and load any game instead.
-  There is no drive B.
+- **Drive B.** There is only drive A.
 - **The picture** has 248 lines: the viewer opens the ST's bottom border,
   which works at 50 Hz; at 60 Hz there are 200. A game that displays still
   more loses the rest, and what it draws into the left and right border is
@@ -235,6 +256,9 @@ fire.
 - **"CPC ROMs: no cpc664.rom in /cpc/roms" or "bad …"** in the setup
   menu: check the folder `/cpc/roms` and the file sizes (32 KB, 16 KB),
   then press SELECT.
+- **A menu ignores the digits 1 and 2:** try them on the ST's keypad. On the
+  CPC these are other keys (f1, f2), and some intros, French ones above all,
+  read only those.
 - **A game hangs:** go back to the setup menu and press **C**. It shows
   the Z80's registers and the CPC's text screen; attach that and the
   game's name to a bug report.
@@ -247,7 +271,7 @@ The app is built on the
 sends it to the cartridge over Wi-Fi.
 `tools/host/build.sh` builds the same emulator core for a Linux PC
 (`tools/host/build/cpctest`), to run a ROM, typed text and a disc image
-without the hardware; `tools/host/mkdsk.py` makes a test disc.
+without the hardware; `tools/host/mkdsk.py` makes a test disc or an empty one.
 [AGENTS.md](AGENTS.md) describes the build host,
 [programming.md](programming.md) the memory shared between the ST and the
 cartridge, and [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) (German) the
