@@ -69,6 +69,13 @@ static CpcVideoFrame video;
 static uint32_t linePos;    // microseconds (characters) into the line
 static uint32_t nextEvent;  // linePos of the next HSYNC end or line end
 static bool hsyncDone;      // the Gate Array has seen this line's HSYNC
+// Whether this line is the last of its character row and of the CRTC's frame.
+// The CRTC decides that in the line's first characters: an R4 written later in
+// the line is for the next frame (games that split the screen do that).
+#define LAST_LINE_POS 2
+static bool lastLinePending;  // not decided yet
+static bool lastOfRow;
+static bool lastOfFrame;
 static bool inAdjust;      // in the vertical total adjust (R5)
 static uint32_t adjustLines;
 static uint32_t monitorLine;  // lines since the frame began (the monitor)
@@ -102,6 +109,7 @@ void crtc_recompute_next_event() {
     event = CRTC.registers[2] + CRTC.hsw;
     if (event > total) event = total;
   }
+  if (lastLinePending && event > LAST_LINE_POS) event = LAST_LINE_POS;
   nextEvent = event;
 }
 
@@ -120,6 +128,7 @@ void crtc_reset() {
   crtc_update_r3();
   linePos = 0;
   hsyncDone = false;
+  lastLinePending = true;
   inAdjust = false;
   new_dt.NewDISPTIMG = 0xff;
   adjustLines = 0;
@@ -146,6 +155,7 @@ bool cpcvideo_state(bool (*io)(void *data, unsigned size)) {
 }
 
 void cpcvideo_stateLoaded(void) {
+  lastLinePending = true;
   paletteChanged = true;
   paletteCount = 0;
   crtc_recompute_next_event();
@@ -252,8 +262,15 @@ static inline void recordLine() {
   }
 }
 
+static inline void decideLastLine() {
+  lastLinePending = false;
+  lastOfRow = CRTC.raster_count == CRTC.registers[9];
+  lastOfFrame = lastOfRow && CRTC.line_count == CRTC.registers[4];
+}
+
 // The end of a scanline: the CRTC's vertical counters, then the monitor.
 static void endLine() {
+  if (lastLinePending) decideLastLine();
   if (CRTC.flag_invsync && ++CRTC.vsw_count >= CRTC.vsw) {
     CRTC.flag_invsync = 0;
     CRTC.vsw_count = 0;
@@ -266,7 +283,8 @@ static void endLine() {
   } else if (CRTC.raster_count == CRTC.registers[9]) {
     CRTC.raster_count = 0;
     CRTC.addr += CRTC.registers[1];
-    if (CRTC.line_count == CRTC.registers[4]) {
+    // An R9 written within the line can still make it the row's last.
+    if (lastOfRow ? lastOfFrame : CRTC.line_count == CRTC.registers[4]) {
       if (CRTC.registers[5] == 0) {
         startFrame();
       } else {
@@ -281,6 +299,7 @@ static void endLine() {
   } else {
     CRTC.raster_count = (CRTC.raster_count + 1) & 31;
   }
+  lastLinePending = true;
 
   monitorLine++;
   if ((CRTC.flag_invsync && monitorLine > MIN_VSYNC_LINE) ||
@@ -299,11 +318,12 @@ static void endLine() {
   recordLine();
 }
 
-// An event is due: HSYNC's end, the line's end, or both, maybe several
-// lines' worth.
+// An event is due: the line's first characters, HSYNC's end, the line's end,
+// or several of them, maybe several lines' worth.
 static void CPCCRTC_SLOW passEvents(uint32_t pos) {
   for (;;) {
     uint32_t total = CRTC.registers[0];
+    if (lastLinePending && pos >= LAST_LINE_POS) decideLastLine();
     if (!hsyncDone) {
       uint32_t hsync = CRTC.registers[2];
       if (hsync > total) {
