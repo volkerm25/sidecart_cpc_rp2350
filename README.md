@@ -15,7 +15,8 @@ store's **Testing** channel. Many games run, but not all; the
 - A SidecarTridge Multi-device with the Booster firmware and an SD card.
 - An Atari ST, STE, Mega ST or Mega STE with a **colour monitor**. The
   CPC's MODE 0 and MODE 1 use the ST's low resolution, MODE 2 its medium
-  resolution. The app uses only what a plain ST has, so no STE features
+  resolution; with MODE 2 text below a picture the ST changes between them
+  on the way down. The app uses only what a plain ST has, so no STE features
   are needed.
 - A joystick in the ST's joystick port (port 1, not the mouse port).
 - The **CPC ROMs**, which are Amstrad's and not part of this app. Take

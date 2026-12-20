@@ -32,6 +32,13 @@
 ; end of the picture and goes on until the vertical blank. At 60 Hz the
 ; border stays and the viewer copies the first 200 lines.
 ;
+; A frame with MODE 2 text below a picture starts in low resolution and
+; goes on in medium from the line the RP names: Timer B interrupts a line
+; early, its handler waits for the border to the right and changes it there,
+; then counts on to line 198 for the bottom border. So that nothing holds
+; the interrupt up for a line, the ACIA handler and TOS's Timer C run at
+; interrupt level 5, where Timer B can interrupt them.
+;
 ; Keyboard and joystick: the viewer takes over the ACIA interrupt ($118)
 ; with a handler that keeps one bit per scancode. For its first second the
 ; handler passes the interrupt on to TOS: the key that started the viewer
@@ -68,6 +75,8 @@
 ; Bottom border (see the top).
 OVS_HOLD_NOPS		equ 22		; 60 Hz this long (4 cycles each)
 OVS_WAIT_LOOPS		equ 320		; about 12 lines, then give up
+SPLIT_WAIT_LOOPS	equ 30		; about a line, then give up
+SPLIT_HOLD_NOPS		equ 8
 SHIFTER_LINES		equ 200		; lines the Shifter displays by itself
 
 ; Cartridge window layout, must match rp/src/cpc/cpcwindow.h.
@@ -76,8 +85,11 @@ VIDEO_LINE_BYTES	equ 160
 VIDEO_SCREEN_SIZE	equ VIDEO_LINES*VIDEO_LINE_BYTES
 VIDEO_SCREEN_ADDR	equ APP_FREE_ADDR
 VIDEO_FRAME_ADDR	equ VIDEO_SCREEN_ADDR+VIDEO_SCREEN_SIZE
-; Word: the frame's ST resolution, 0 low, 1 medium.
+; Word: the frame's ST resolution, 0 low, 1 medium, in the low byte; in the
+; high byte the line from which it is medium, 0 if it does not change.
+; REZ_CHANGING while the RP changes lines to another resolution.
 VIDEO_REZ_ADDR		equ VIDEO_FRAME_ADDR+2
+REZ_CHANGING		equ $ffff
 VIDEO_PALETTE_ADDR	equ VIDEO_REZ_ADDR+2
 VIDEO_STAMPS_ADDR	equ VIDEO_PALETTE_ADDR+32
 ; YM2149 registers 0..13, one byte each, then a byte that counts the
@@ -113,7 +125,10 @@ ST_OLD_IERA		equ ST_OLD_TIMERB+4		; byte: MFP IERA at the start
 ST_OLD_IMRA		equ ST_OLD_IERA+1		; byte: MFP IMRA at the start
 ST_OVS			equ ST_OLD_IMRA+1		; word: not 0 = Timer B is ours
 ST_LINES		equ ST_OVS+2			; word: lines to copy, minus 1
-ST_IRQ			equ ST_LINES+2			; the handler's copy
+ST_OLD_TIMERC		equ ST_LINES+2			; long: TOS's Timer C vector
+ST_REZ			equ ST_OLD_TIMERC+4		; word: VIDEO_REZ_ADDR before the pass
+ST_LIMIT		equ ST_REZ+2			; long: FRCLOCK when to show it anyway
+ST_IRQ			equ ST_LIMIT+4			; the handler's copy
 ST_IRQ_VARS		equ ST_IRQ+(irq_vars-irq_start)
 ST_SCREEN_SPAN		equ ST_IRQ+(irq_end-irq_start)
 ST_SCREEN_BYTES		equ VIDEO_SCREEN_SIZE
@@ -129,6 +144,7 @@ V_PASS			equ 19				; byte: not 0 = TOS handles the interrupt
 V_OLD			equ 20				; long: TOS's ACIA vector
 V_SIZE			equ 24
 
+REZ_VBLS		equ 12		; wait this long for lines and resolution to agree
 PASS_VBLS		equ 50				; TOS keeps the keyboard this long
 
 CPCINPUT_CMD		equ $6401			; must match rp/src/cpc/cpcinput.h
@@ -154,6 +170,7 @@ PALETTE_REGS		equ $ffff8240
 SHIFTER_REZ		equ $ffff8260		; 0 low, 1 medium
 SYNC_MODE		equ $ffff820a		; bit 1: 50 Hz
 VIDEO_COUNT_LOW		equ $ffff8209		; video counter, low byte
+TIMERC_VECTOR		equ $114
 TIMERB_VECTOR		equ $120
 MFP_IERA		equ $fffffa07
 MFP_IPRA		equ $fffffa0b
@@ -255,6 +272,7 @@ userfw:
 	and.b	#$fc, CONTERM.w
 	move.l	ACIA_VECTOR.w, d0
 	move.l	d0, ST_OLD_ACIA(a4)
+	move.l	TIMERC_VECTOR.w, ST_OLD_TIMERC(a4)
 	lea	ST_IRQ_VARS(a4), a0
 	move.l	d0, V_OLD(a0)
 	st	V_PASS(a0)
@@ -284,11 +302,16 @@ userfw:
 	move.l	a0, ST_VBL_SLOT(a4)
 	lea	ym_vbl(pc), a1
 	move.l	a1, (a0)
-	bsr	ovs_start		; the bottom border needs the VBL routine
+	bsr	ovs_start		; Timer B needs the VBL routine
 .no_vbl:
 
 .frame:
+	move.l	FRCLOCK.w, d0
+	add.l	#REZ_VBLS, d0
+	move.l	d0, ST_LIMIT(a4)
+.pass:
 	move.w	ST_BACK(a4), d0
+	move.w	VIDEO_REZ_ADDR, ST_REZ(a4)
 	move.w	VIDEO_FRAME_ADDR, ST_PENDING(a4)
 	move.w	ST_HELD(a4,d0.w), d5
 	move.w	ST_FULL(a4,d0.w), d4
@@ -321,13 +344,33 @@ userfw:
 	move.w	ST_BACK(a4), d0
 	move.w	ST_PENDING(a4), ST_HELD(a4,d0.w)
 
+	; Lines that changed their resolution during the pass: copy what is
+	; new once more, so that lines and resolution agree.
+	move.w	VIDEO_REZ_ADDR, d1
+	cmp.w	#REZ_CHANGING, d1
+	beq.s	.again
+	cmp.w	ST_REZ(a4), d1
+	beq.s	.show
+.again:
+	move.l	FRCLOCK.w, d1
+	cmp.l	ST_LIMIT(a4), d1
+	blo	.pass
+.show:
 	; Show the screen just drawn from the next VBL on, then set the
-	; resolution and the palette.
+	; resolution, if it changed, and the palette.
 	add.w	d0, d0
 	move.l	ST_SCREENS(a4,d0.w), d0
 	bsr	set_screen
 	bsr	wait_vbl
-	move.b	VIDEO_REZ_ADDR+1, SHIFTER_REZ.w
+	lea	video_rez(pc), a0
+	move.w	ST_REZ(a4), d0
+	cmp.w	(a0), d0
+	beq.s	.same_rez
+	cmp.w	#REZ_CHANGING, d0
+	beq.s	.same_rez
+	move.w	d0, (a0)
+	bsr	ovs_vbl
+.same_rez:
 	lea	VIDEO_PALETTE_ADDR, a0
 	movem.l	(a0), d0-d7
 	movem.l	d0-d7, PALETTE_REGS.w
@@ -353,6 +396,9 @@ userfw:
 	cmp.l	#PASS_VBLS, d0
 	blo	.frame
 	sf	V_PASS(a3)		; the keyboard is ours from here on
+	lea	timerc(pc), a0
+	move.l	ST_OLD_TIMERC(a4), timerc_old-timerc(a0)
+	move.l	a0, TIMERC_VECTOR.w
 .own_keys:
 	tst.b	V_CHANGED(a3)
 	beq	.frame
@@ -378,6 +424,7 @@ userfw:
 	move.w	sr, -(sp)
 	move.w	#$2700, sr
 	move.l	ST_OLD_ACIA(a4), ACIA_VECTOR.w
+	move.l	ST_OLD_TIMERC(a4), TIMERC_VECTOR.w
 	move.b	ST_CONTERM(a4), CONTERM.w
 	move.w	(sp)+, sr
 	move.l	ST_TOS_SCREEN(a4), d0
@@ -413,6 +460,7 @@ rp_restarted:
 	move.w	sr, -(sp)
 	move.w	#$2700, sr
 	move.l	ST_OLD_ACIA(a4), ACIA_VECTOR.w
+	move.l	ST_OLD_TIMERC(a4), TIMERC_VECTOR.w
 	move.b	ST_CONTERM(a4), CONTERM.w
 	move.w	(sp)+, sr
 	moveq	#0, d7			; VBLs the cartridge has been back
@@ -547,6 +595,7 @@ irq_start:
 	rts				; on to TOS's handler, which returns with rte
 .own:
 	move.l	(sp)+, a0
+	move.w	#$2500, sr		; Timer B may interrupt this
 	movem.l	d0-d2/a0, -(sp)
 	lea	irq_vars(pc), a0
 .next:
@@ -637,11 +686,22 @@ irq_vars:
 	ds.b	V_SIZE
 irq_end:
 
-; Take Timer B (its input counts the lines the Shifter displays), if the ST
-; runs at 50 Hz; the VBL routine starts it each frame. Destroys d0, a0.
+; Timer C while the keyboard is ours: TOS's handler, at a level where
+; Timer B can interrupt it.
+timerc:
+	move.w	#$2500, sr
+	move.l	timerc_old(pc), -(sp)
+	rts
+timerc_old:
+	dc.l	0
+
+; Take Timer B (its input counts the lines the Shifter displays); the VBL
+; routine starts it each frame. At 60 Hz it does not open the border.
+; Destroys d0, a0.
 ovs_start:
+	lea	ovs_border(pc), a0
 	btst	#1, SYNC_MODE.w
-	beq.s	.done
+	sne	(a0)
 	move.w	sr, -(sp)
 	move.w	#$2700, sr
 	clr.b	MFP_TBCR.w
@@ -656,7 +716,6 @@ ovs_start:
 	lea	ovs_on(pc), a0
 	st	(a0)
 	move.w	(sp)+, sr
-.done:
 	rts
 
 ; Give Timer B back to TOS. Destroys d0, a0.
@@ -683,16 +742,73 @@ ovs_stop:
 .done:
 	rts
 
-; From the VBL routine: Timer B armed for the end of line 198. TOS saves
-; all registers.
+; From the VBL routine, and from the main loop right after a VBL when the
+; resolution changed: the resolution the frame starts with, and Timer B
+; armed for a line before the change to medium (see split_timerb; there is
+; none before line 1) or, without one, for the end of line 198. Destroys d0-d1, a0.
 ovs_vbl:
-	move.w	ovs_on(pc), d0
+	move.w	video_rez(pc), d0
+	move.b	d0, SHIFTER_REZ.w
+	move.w	ovs_on(pc), d1
 	beq.s	.done
 	clr.b	MFP_TBCR.w
-	move.b	#SHIFTER_LINES-1, MFP_TBDR.w
+	lea	split_timerb(pc), a0
+	lsr.w	#8, d0
+	beq.s	.no_split
+	subq.w	#1, d0
+	bne.s	.arm
+	moveq	#1, d0
+	bra.s	.arm
+.no_split:
+	move.b	ovs_border(pc), d1
+	beq.s	.done
+	lea	ovs_timerb(pc), a0
+	move.w	#SHIFTER_LINES-1, d0
+.arm:
+	move.l	a0, TIMERB_VECTOR.w
+	move.b	d0, MFP_TBDR.w
 	move.b	#8, MFP_TBCR.w		; event count mode
 .done:
 	rts
+
+; Timer B, a line before the change to medium. Wait for the end of the last
+; line in low resolution, where the video counter stands still at the next
+; line's address, and change in the border to the right, at about cycle 430
+; of the line. (Timer B at the end of that line itself came too late when a
+; long movem held it up: a change after the next line has started leaves the
+; Shifter one word off, and the text in another colour.) The screens start
+; on 256-byte boundaries, so the counter's low byte is enough. Then count on
+; to the end of line 198. If the counter never gets there, the frame stays in
+; low resolution.
+split_timerb:
+	movem.l	d0-d1/a0, -(sp)
+	clr.b	MFP_TBCR.w
+	moveq	#0, d1
+	move.b	video_rez(pc), d1	; its high byte: the first medium line
+	mulu	#VIDEO_LINE_BYTES, d1
+	lea	VIDEO_COUNT_LOW.w, a0
+	moveq	#SPLIT_WAIT_LOOPS, d0
+.wait:
+	cmp.b	(a0), d1
+	dbeq	d0, .wait
+	bne.s	.missed
+	rept SPLIT_HOLD_NOPS		; the line's last pixels are still to come
+	nop
+	endr
+	move.b	#1, SHIFTER_REZ.w
+.missed:
+	move.b	ovs_border(pc), d0
+	beq.s	.done
+	lea	ovs_timerb(pc), a0
+	move.l	a0, TIMERB_VECTOR.w
+	move.b	#SHIFTER_LINES-1, d0
+	sub.b	video_rez(pc), d0
+	move.b	d0, MFP_TBDR.w
+	move.b	#8, MFP_TBCR.w
+.done:
+	movem.l	(sp)+, d0-d1/a0
+	move.b	#$fe, MFP_ISRA.w
+	rte
 
 ; Timer B, at the end of line 198. Wait for the end of line 199, then
 ; switch to 60 Hz for a moment: the 50 Hz end of the picture is not seen
@@ -736,6 +852,11 @@ ovs_timerb:
 
 ovs_on:
 	dc.w	0			; not 0 = the VBL routine arms Timer B
+video_rez:
+	dc.w	0			; VIDEO_REZ_ADDR of the frame shown
+ovs_border:
+	dc.b	0			; not 0 = 50 Hz, the border can be opened
+	even
 
 ; Wait for a key; ASCII code in d0.b.
 wait_key:

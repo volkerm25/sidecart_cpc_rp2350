@@ -133,7 +133,8 @@ static uint16_t windowWord(unsigned offset) {
 
 // The ST screen in the window, as the ST would show it.
 static void writeStScreen(FILE *f) {
-  unsigned rez = windowWord(CPCWINDOW_REZ_OFFSET);
+  unsigned rezWord = windowWord(CPCWINDOW_REZ_OFFSET);
+  int split = (int)(rezWord >> 8);
   uint32_t rgb[16];
   for (int i = 0; i < 16; i++) {
     uint16_t w = windowWord(CPCWINDOW_PALETTE_OFFSET + 2 * i);
@@ -143,6 +144,7 @@ static void writeStScreen(FILE *f) {
   std::fprintf(f, "P6\n640 %d\n255\n", CPCWINDOW_LINES);
   for (int y = 0; y < CPCWINDOW_LINES; y++) {
     unsigned line = CPCWINDOW_SCREEN_OFFSET + y * CPCWINDOW_LINE_BYTES;
+    unsigned rez = (split != 0 && y >= split) ? 1 : rezWord & 0xFF;
     for (int x = 0; x < 640; x++) {
       unsigned index;
       if (rez == 0) {
@@ -464,6 +466,9 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 14; i++) std::printf(" %u", CRTC.registers[i]);
   std::printf("\n");
 #ifndef CPCTEST_REF
+  std::printf("ST resolution %u, medium from line %u (0: no split)\n",
+              windowWord(CPCWINDOW_REZ_OFFSET) & 0xFF,
+              windowWord(CPCWINDOW_REZ_OFFSET) >> 8);
   std::printf("YM (window):");
   for (int i = 0; i < 16; i++) {
     std::printf(" %02X", cpctest_window[CPCWINDOW_YM_OFFSET + (i ^ 1)]);

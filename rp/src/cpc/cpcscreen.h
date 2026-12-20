@@ -9,9 +9,11 @@
  * R2 puts them; characters outside R1 and border lines show the border).
  * MODE 1 (320 pixels, 4 pens) maps 1:1 onto ST low resolution, MODE 0
  * (160 pixels, 16 pens) with each pixel twice. A frame whose displayed
- * lines are all MODE 2 (640 pixels, 2 pens) goes to ST medium resolution;
- * in a low-resolution frame a MODE 2 pixel pair shows as one pixel, set
- * when either is.
+ * lines are all MODE 2 (640 pixels, 2 pens) goes to ST medium resolution.
+ * A frame with MODE 2 below another mode (text below a picture) is split:
+ * the ST changes from low to medium resolution at the first MODE 2 line.
+ * With another mode below MODE 2 the frame stays in low resolution, where a
+ * MODE 2 pixel pair shows as one pixel, set when either is.
  *
  * Colours: the CPC's 27 have levels 0, 50 and 100 % per channel; the ST's
  * are 0, 4 and 7 of 7. ST colour 0, which is also the ST's border, is the
@@ -20,14 +22,19 @@
  * resolution in pixels), so a frame with no more colours
  * than that, palette changes between lines included, shows exactly. A
  * colour that stays in the set keeps its index, so a stable picture keeps
- * its lines; a colour left out shows as the nearest one in the set.
+ * its lines; a colour left out shows as the nearest one in the set. The
+ * lines below a split have the first 4 ST colours only, so their colours
+ * get those.
  *
  * Protocol: the ST keeps, per screen buffer of its own, the FRAME value it
  * last copied, and copies a line again when (int16_t)(stamp - copied) > 0.
  * A line changed while the ST copies it carries a stamp newer than the
  * FRAME the ST read before copying, so the ST takes it again on its next
  * pass. The palette and resolution published with a frame are the ones its
- * lines were converted with.
+ * lines were converted with. Before the first line whose resolution differs
+ * from the published one changes, the resolution reads
+ * CPCWINDOW_REZ_CHANGING until the end of the frame: a copy made meanwhile
+ * mixes both, and the ST brings it up to date before it shows it.
  */
 
 #ifndef CPCSCREEN_H

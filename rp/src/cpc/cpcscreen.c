@@ -46,10 +46,15 @@ _Static_assert(CPCWINDOW_LINES == CPCVIDEO_LINES,
                "the window holds the recorded lines");
 
 #define ST_COLOURS 16
+#define MID_COLOURS 4  // ... in medium resolution
 #define NO_COLOUR 0xFFFFu  // a free slot
 #define BORDER_PEN 16      // in a recorded palette, after pens 0..15
 #define ST_CHARS_LOW 20    // 16-pixel groups in a low-resolution line
 #define ST_CHARS_MID 40    // in a medium-resolution line
+// The last line medium resolution can start at: the ST needs some time
+// after it to get ready for its bottom border.
+#define MID_LAST 196
+#define MID_NONE 255  // the frame is in low resolution to its end
 
 // The CPC's hardware colours 0..31 as levels of red, green and blue
 // (0, 1 = 50 %, 2 = 100 %); 0/1, 4/16, 2/17, 3/9 and 5/8 are the same.
@@ -66,6 +71,8 @@ static const uint8_t kStLevel[3] = {0, 4, 7};
 static uint16_t hwRgb[32];
 // Per hardware colour, the ST index it is drawn with in this frame.
 static uint8_t slotOfHw[32];
+// The same for lines in medium resolution, which has ST indices 0..3 only.
+static uint8_t slotOfHwMid[32];
 // Per ST index, its RGB333, or NO_COLOUR.
 static uint16_t slotRgb[ST_COLOURS];
 // Per ST index, the index spread over the low bit of each byte: bit 8*p is
@@ -86,12 +93,18 @@ static int lowTableLut = -1;
 static uint32_t lowTableBits[16];
 // Pixels of each hardware colour in the frame being converted.
 static uint32_t histogram[32];
+// The hardware colours its MODE 2 lines use, one bit each.
+static uint32_t mode2Colours;
 
 // Core 0 only, like the tables above.
 static uint16_t renderingFrame;  // the last finished one is this - 1
-static uint8_t rez;              // of the frame being converted: 0 low, 1 mid
-static bool sawDisplay;          // the frame has displayed characters
-static bool allMode2;            // ... and all of them in MODE 2
+// The frame being converted: medium resolution from this line on (its first
+// in MODE 2), or MID_NONE; and what CPCWINDOW_REZ says of the last one.
+static uint8_t midFrom;
+static uint8_t publishedMidFrom;
+static bool sawMode2;            // the frame has displayed MODE 2
+static bool mode2Above;          // ... and another mode below it
+static bool lowOnly;             // the last one had: this one stays low
 static uint8_t border;           // the frame's border colour (hardware)
 
 // A line of text over the picture's first eight lines. Written by the main
@@ -115,7 +128,7 @@ static unsigned distance(uint16_t a, uint16_t b) {
 
 // Each hardware colour to its own ST colour if it has a slot, else to the
 // nearest of the first slots slots.
-static void mapColours(unsigned slots) {
+static void mapColours(uint8_t *slotOf, unsigned slots) {
   for (unsigned c = 0; c < 32; c++) {
     unsigned best = 0;
     unsigned bestDistance = ~0u;
@@ -128,7 +141,7 @@ static void mapColours(unsigned slots) {
         if (d == 0) break;
       }
     }
-    slotOfHw[c] = (uint8_t)best;
+    slotOf[c] = (uint8_t)best;
   }
 }
 
@@ -141,13 +154,15 @@ static void publishPalette(void) {
   }
 }
 
-// Pick the next frame's palette of slots colours from the histogram of the
+// Pick the next frame's palette from the histogram of the
 // last one (lines or pixels that use each colour): slot 0 the border, the
-// others the most used colours.
-static void pickPalette(unsigned slots) {
+// others the most used colours. midColours (hardware colours, one bit each)
+// go first, into the slots medium resolution has.
+static void pickPalette(uint32_t midColours) {
   // The distinct ST colours of the frame and their pixels.
   uint16_t used[32];
   uint32_t usedPixels[32];
+  bool usedMid[32];
   unsigned usedCount = 0;
   uint16_t borderRgb = hwRgb[border];
   for (unsigned c = 0; c < 32; c++) {
@@ -161,59 +176,73 @@ static void pickPalette(unsigned slots) {
     if (i == usedCount) {
       used[usedCount] = rgb;
       usedPixels[usedCount] = 0;
+      usedMid[usedCount] = false;
       usedCount++;
     }
     usedPixels[i] += pixels;
+    if ((midColours >> c) & 1u) usedMid[i] = true;
   }
 
-  // The most used colours besides the border.
+  // The most used colours besides the border: first those of the lines in
+  // medium resolution, then all that are left.
   uint16_t chosen[ST_COLOURS - 1];
   unsigned chosenCount = 0;
-  while (chosenCount < slots - 1) {
+  unsigned midCount = 0;
+  bool midOnly = midColours != 0;
+  while (chosenCount < ST_COLOURS - 1) {
     unsigned best = 0;
     uint32_t bestPixels = 0;
     for (unsigned i = 0; i < usedCount; i++) {
-      if (usedPixels[i] > bestPixels) {
+      if (usedPixels[i] > bestPixels && (usedMid[i] || !midOnly)) {
         bestPixels = usedPixels[i];
         best = i;
       }
     }
-    if (bestPixels == 0) break;
-    chosen[chosenCount++] = used[best];
-    usedPixels[best] = 0;
+    if (bestPixels != 0) {
+      chosen[chosenCount++] = used[best];
+      usedPixels[best] = 0;
+      if (midOnly) midCount = chosenCount;
+    } else if (!midOnly) {
+      break;
+    }
+    if (bestPixels == 0 || chosenCount == MID_COLOURS - 1) midOnly = false;
   }
 
-  // Colours already in a slot keep it; the others take the slots left.
+  // Colours already in a slot keep it; the others take the slots left. The
+  // ones for medium resolution come first and stay in its slots.
   uint16_t next[ST_COLOURS];
   bool taken[ST_COLOURS] = {false};
   bool placed[ST_COLOURS - 1] = {false};
   next[0] = borderRgb;
   taken[0] = true;
-  for (unsigned s = 1; s < ST_COLOURS; s++) {
-    next[s] = NO_COLOUR;
-    if (s >= slots) continue;
-    for (unsigned i = 0; i < chosenCount; i++) {
-      if (!placed[i] && chosen[i] == slotRgb[s]) {
-        next[s] = chosen[i];
-        taken[s] = true;
-        placed[i] = true;
-        break;
+  for (unsigned s = 1; s < ST_COLOURS; s++) next[s] = NO_COLOUR;
+  for (int group = 0; group < 2; group++) {
+    unsigned from = group == 0 ? 0 : midCount;
+    unsigned to = group == 0 ? midCount : chosenCount;
+    unsigned end = group == 0 ? MID_COLOURS : ST_COLOURS;
+    for (unsigned s = 1; s < end; s++) {
+      for (unsigned i = from; i < to && !taken[s]; i++) {
+        if (!placed[i] && chosen[i] == slotRgb[s]) {
+          next[s] = chosen[i];
+          taken[s] = true;
+          placed[i] = true;
+        }
       }
     }
-  }
-  unsigned s = 1;
-  for (unsigned i = 0; i < chosenCount; i++) {
-    if (placed[i]) continue;
-    while (taken[s]) s++;
-    next[s] = chosen[i];
-    taken[s] = true;
+    unsigned s = 1;
+    for (unsigned i = from; i < to; i++) {
+      if (placed[i]) continue;
+      while (taken[s]) s++;
+      next[s] = chosen[i];
+      taken[s] = true;
+    }
   }
   // Slots nobody needs keep their colour, unless it is there already: more
   // colours to approximate with, and nothing to change.
-  for (s = 1; s < slots; s++) {
+  for (unsigned s = 1; s < ST_COLOURS; s++) {
     if (taken[s] || slotRgb[s] == NO_COLOUR) continue;
     bool duplicate = false;
-    for (unsigned t = 0; t < slots; t++) {
+    for (unsigned t = 0; t < ST_COLOURS; t++) {
       if (taken[t] && next[t] == slotRgb[s]) duplicate = true;
     }
     if (!duplicate) next[s] = slotRgb[s];
@@ -221,7 +250,8 @@ static void pickPalette(unsigned slots) {
 
   if (memcmp(next, slotRgb, sizeof(next)) != 0) {
     memcpy(slotRgb, next, sizeof(next));
-    mapColours(slots);
+    mapColours(slotOfHw, ST_COLOURS);
+    mapColours(slotOfHwMid, MID_COLOURS);
   }
 }
 
@@ -274,12 +304,16 @@ void cpcscreen_init(void) {
                    ((s & 8u) << 21);
   }
   slotRgb[0] = 0;  // black until the first frame has been counted
-  mapColours(ST_COLOURS);
+  mapColours(slotOfHw, ST_COLOURS);
+  mapColours(slotOfHwMid, MID_COLOURS);
   buildPenLuts();
   memset(histogram, 0, sizeof(histogram));
-  rez = 0;
-  sawDisplay = false;
-  allMode2 = true;
+  mode2Colours = 0;
+  midFrom = MID_NONE;
+  publishedMidFrom = MID_NONE;
+  sawMode2 = false;
+  mode2Above = false;
+  lowOnly = false;
   border = 20;  // black
   // Every line counts as changed in frame 1, newer than anything an ST
   // buffer can have copied (it starts by copying everything anyway).
@@ -419,13 +453,13 @@ static CPCSCREEN_RAM uint16_t convertMid(const CpcVideoLine *line,
 // Line 0..7 of the message in place of the picture's. From flash: eight
 // lines a frame, for two seconds.
 static __attribute__((noinline)) uint16_t drawMessageLine(
-    int index, volatile uint16_t *dst) {
+    int index, bool mid, volatile uint16_t *dst) {
   uint16_t changed = 0;
-  unsigned groups = rez == 0 ? ST_CHARS_LOW : ST_CHARS_MID;
-  unsigned planes = rez == 0 ? 4 : 2;
+  unsigned groups = mid ? ST_CHARS_MID : ST_CHARS_LOW;
+  unsigned planes = mid ? 2 : 4;
   for (unsigned g = 0; g < groups; g++) {
     uint32_t ink = 0;
-    if (rez == 0) {
+    if (!mid) {
       ink = ((uint32_t)messageGlyphs[2 * g][index] << 8) |
             messageGlyphs[2 * g + 1][index];
     } else {  // each pixel twice
@@ -455,14 +489,25 @@ void CPCSCREEN_RAM cpcscreen_convertLine(int index) {
 
   border = pal[BORDER_PEN] & 31u;
   if (line->width != 0) {
-    sawDisplay = true;
-    if (line->mode != 2) allMode2 = false;
+    if (line->mode != 2) {
+      if (sawMode2) mode2Above = true;
+    } else {
+      sawMode2 = true;
+      if (midFrom == MID_NONE && !lowOnly && index <= MID_LAST) {
+        midFrom = (uint8_t)index;
+      }
+    }
+  }
+  bool mid = midFrom != MID_NONE;
+  if (mid != (index >= publishedMidFrom)) {
+    // Before the line changes: the ST must not show it with the old word.
+    CPCWINDOW_WORDS(CPCWINDOW_REZ_OFFSET)[0] = CPCWINDOW_REZ_CHANGING;
   }
 
   uint16_t changed;
   if (index < 8 && messageOn) {
-    changed = drawMessageLine(index, dst);
-  } else if (rez == 0) {
+    changed = drawMessageLine(index, mid, dst);
+  } else if (!mid) {
     // The histogram counts, per pen colour, the lines that use it.
     uint32_t bits[BORDER_PEN + 1];
     for (int p = 0; p <= BORDER_PEN; p++) {
@@ -471,15 +516,23 @@ void CPCSCREEN_RAM cpcscreen_convertLine(int index) {
     uint32_t used;
     changed = convertLow(line, ram, first, bits, &used, dst);
     for (int p = 0; used != 0; p++, used >>= 1) {
-      if (used & 1u) histogram[pal[p] & 31u]++;
+      if (used & 1u) {
+        histogram[pal[p] & 31u]++;
+        if (line->mode == 2) mode2Colours |= 1u << (pal[p] & 31u);
+      }
     }
   } else {
-    // Here it counts pixels, as the medium resolution path is fast enough.
+    // Here it counts pixels, as the medium resolution path is fast enough;
+    // below a split lines, like the lines above it.
     uint32_t pixels[BORDER_PEN + 1] = {0};
     uint8_t slots[BORDER_PEN + 1];
-    for (int p = 0; p <= BORDER_PEN; p++) slots[p] = slotOfHw[pal[p] & 31u];
+    for (int p = 0; p <= BORDER_PEN; p++) slots[p] = slotOfHwMid[pal[p] & 31u];
     changed = convertMid(line, ram, first, slots, pixels, dst);
-    for (int p = 0; p <= BORDER_PEN; p++) histogram[pal[p] & 31u] += pixels[p];
+    for (int p = 0; p <= BORDER_PEN; p++) {
+      if (pixels[p] == 0) continue;
+      histogram[pal[p] & 31u] += midFrom != 0 ? 1 : pixels[p];
+      if (line->mode == 2) mode2Colours |= 1u << (pal[p] & 31u);
+    }
   }
   if (changed) {
     CPCWINDOW_WORDS(CPCWINDOW_STAMPS_OFFSET)[index] = renderingFrame;
@@ -535,17 +588,22 @@ void cpcscreen_setMessage(const uint8_t *font, const char *text) {
 }
 
 void cpcscreen_frameEnd(void) {
-  // The frame's lines were converted with the current slots and
-  // resolution: publish them together, then pick those for the next frame.
+  // The frame's lines were converted with the current slots: publish those
+  // and the resolution together, then pick the slots for the next frame.
   publishPalette();
-  CPCWINDOW_WORDS(CPCWINDOW_REZ_OFFSET)[0] = rez;
+  CPCWINDOW_WORDS(CPCWINDOW_REZ_OFFSET)[0] =
+      midFrom == MID_NONE ? 0 : midFrom == 0 ? 1 : (uint16_t)(midFrom << 8);
+  publishedMidFrom = midFrom;
   CPCWINDOW_WORDS(CPCWINDOW_FRAME_OFFSET)[0] = renderingFrame;
   renderingFrame++;
-  rez = (sawDisplay && allMode2) ? 1 : 0;
-  sawDisplay = false;
-  allMode2 = true;
-  pickPalette(rez ? 4 : ST_COLOURS);
-  if (messageOn) pickMessageSlots(rez ? 4 : ST_COLOURS);
+  bool midMessage = midFrom < 8;  // some of the message's lines are medium
+  lowOnly = mode2Above;
+  midFrom = MID_NONE;
+  sawMode2 = false;
+  mode2Above = false;
+  pickPalette(lowOnly ? 0 : mode2Colours);
+  mode2Colours = 0;
+  if (messageOn) pickMessageSlots(midMessage ? MID_COLOURS : ST_COLOURS);
 }
 
 // The menu's colours (ST palette words).
@@ -555,6 +613,10 @@ void cpcscreen_frameEnd(void) {
 void cpcscreen_showText(const uint8_t *font, const char *const rows[],
                         int count, int invertRow) {
   if (count > CPCWINDOW_LINES / 8) count = CPCWINDOW_LINES / 8;
+  if (publishedMidFrom != MID_NONE) {
+    CPCWINDOW_WORDS(CPCWINDOW_REZ_OFFSET)[0] = CPCWINDOW_REZ_CHANGING;
+    publishedMidFrom = MID_NONE;
+  }
   volatile uint16_t *stamps = CPCWINDOW_WORDS(CPCWINDOW_STAMPS_OFFSET);
   for (int line = 0; line < CPCWINDOW_LINES; line++) {
     int row = line / 8;

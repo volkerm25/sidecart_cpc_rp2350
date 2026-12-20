@@ -6,7 +6,9 @@
  *
  *   SCREEN   39680 B  the CPC picture (248 lines) as an ST screen
  *   FRAME        2 B  number of the last finished frame (counts up, wraps)
- *   REZ          2 B  that frame's ST resolution: 0 low, 1 medium
+ *   REZ          2 B  that frame's ST resolution: low byte 0 low, 1 medium;
+ *                     high byte: medium from this line on, 0: no change.
+ *                     CPCWINDOW_REZ_CHANGING: lines are changing it
  *   PALETTE     32 B  the 16 ST palette words for that frame
  *   STAMPS     496 B  per line: number of the frame that last changed it
  *   YM          16 B  YM2149 registers 0..13 and a count (cpcsound.h)
@@ -43,6 +45,7 @@ extern uint8_t cpctest_window[];
 #define CPCWINDOW_SCREEN_OFFSET CHANDLER_APP_FREE_OFFSET
 #define CPCWINDOW_FRAME_OFFSET (CPCWINDOW_SCREEN_OFFSET + CPCWINDOW_SCREEN_SIZE)
 #define CPCWINDOW_REZ_OFFSET (CPCWINDOW_FRAME_OFFSET + 2)
+#define CPCWINDOW_REZ_CHANGING 0xFFFF
 #define CPCWINDOW_PALETTE_OFFSET (CPCWINDOW_REZ_OFFSET + 2)
 #define CPCWINDOW_STAMPS_OFFSET (CPCWINDOW_PALETTE_OFFSET + 32)
 #define CPCWINDOW_YM_OFFSET (CPCWINDOW_STAMPS_OFFSET + 2 * CPCWINDOW_LINES)
