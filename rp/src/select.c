@@ -4,6 +4,10 @@
 
 #define SELECT_US_PER_MS 1000U
 #define SELECT_DEBOUNCE_US ((uint32_t)SELECT_DEBOUNCE_MS * SELECT_US_PER_MS)
+// Long enough for the internal pull-down alone (50-80 kOhm) to empty some
+// 250 pF of traces and a cable to a front-panel button: five time constants.
+// One board measured 21 MOhm from SELECT to ground, so no external pull-down.
+#define SELECT_E9_DISCHARGE_US 100U
 #define SELECT_LONG_RESET_US ((uint32_t)SELECT_LONG_RESET * SELECT_US_PER_MS)
 
 static reset_callback_t reset_cb = NULL;
@@ -84,7 +88,25 @@ void select_configure() {
   irq_set_enabled(IO_IRQ_BANK0, true);
 }
 
-bool select_detectPush() { return (gpio_get(SELECT_GPIO) != 0); }
+bool select_detectPush() {
+  if (!gpio_get(SELECT_GPIO)) {
+    return false;
+  }
+  // Erratum RP2350-E9 (stepping A2): after a release the pad's leakage can
+  // hold the pin near 2.2 V, which still reads as pressed. Switching the input
+  // buffer off stops the leakage and lets the pull-downs empty the pin; a
+  // button that is really held reads high again. The edges this makes are not
+  // the button's: drop them.
+  irq_set_enabled(IO_IRQ_BANK0, false);
+  gpio_set_input_enabled(SELECT_GPIO, false);
+  busy_wait_us_32(SELECT_E9_DISCHARGE_US);
+  gpio_set_input_enabled(SELECT_GPIO, true);
+  busy_wait_us_32(1);  // the input synchroniser
+  bool level = gpio_get(SELECT_GPIO) != 0;
+  gpio_acknowledge_irq(SELECT_GPIO, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL);
+  irq_set_enabled(IO_IRQ_BANK0, true);
+  return level;
+}
 
 void select_poll(void) {
   uint32_t now = time_us_32();
