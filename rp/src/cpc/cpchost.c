@@ -106,8 +106,10 @@ static void core1Main(void) {
   hostRunning = true;
   while (true) {
     if (pauseRequested) {
+      uint32_t pausedUs = time_us_32();
       waitWhilePaused();
       nextFrameUs = time_us_32();
+      windowStartUs += nextFrameUs - pausedUs;  // the pause is not emulating
     }
     if (resetRequested) {
       __dmb();

@@ -133,6 +133,23 @@ static bool loadNames(void) {
   return true;
 }
 
+// How fast the CPC ran in the last window before the menu stopped it.
+static void speedLine(char *line, size_t size) {
+  CpcHostStats st;
+  cpchost_getStats(&st);
+  if (st.lastWindowUs == 0) {
+    snprintf(line, size, "Speed: not measured yet");
+    return;
+  }
+  uint32_t fps10 =
+      (uint32_t)(CPCHOST_WINDOW_FRAMES * 10000000ULL / st.lastWindowUs);
+  uint32_t busyPerFrame = st.busyWindowUs / CPCHOST_WINDOW_FRAMES;
+  snprintf(line, size, "Speed: %lu.%lu fps, load %lu%% (%lu us)",
+           (unsigned long)(fps10 / 10), (unsigned long)(fps10 % 10),
+           (unsigned long)(busyPerFrame * 100 / CPCHOST_FRAME_US),
+           (unsigned long)busyPerFrame);
+}
+
 static void render(void) {
   static char text[ROWS][COLS + 1];
   const char *rows[ROWS];
@@ -140,6 +157,7 @@ static void render(void) {
   const char *disc = cpcdisk_name();
   snprintf(text[0], COLS + 1, "Amstrad CPC 664 - files in " CPC_FOLDER);
   snprintf(text[1], COLS + 1, "Drive A: %.31s", disc ? disc : "empty");
+  speedLine(text[2], COLS + 1);
   if (fileCount == 0) {
     snprintf(text[LIST_FIRST_ROW], COLS + 1,
              " No .dsk or .rom files in " CPC_FOLDER);

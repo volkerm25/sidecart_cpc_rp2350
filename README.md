@@ -113,7 +113,9 @@ Press **F**: the CPC 664 starts on the ST with BASIC's `Ready`. Press
 | **Q** | Leave the CPC and return to the desktop |
 | **F10** or **Esc** | Close the menu |
 
-The CPC pauses, and is silent, while the menu is open. **Return** types
+The CPC pauses, and is silent, while the menu is open. The line `Speed`
+shows how fast it ran in the last two seconds before that: the frames per
+second (50 is full speed) and how much of the time the emulation takes. **Return** types
 the command that starts the disc, as you would: `RUN"` with the program
 that the disc's directory suggests (`DISC` or `DISK` first, then a
 `.BAS` file, a BASIC program without an extension, a `.BIN` file), or
