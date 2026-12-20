@@ -7,8 +7,8 @@ firmware's own state over SWD and says whether it matches the behaviour:
   bounce           15 ms press: ignored (the debounce is 30 ms)
   short            short press: the RP restarts into the app
   long             a press held past SELECT_LONG_RESET: factory reset (the
-                   global settings are erased and the RP restarts into
-                   Booster, which then clears every app's settings). Needs
+                   global and the app's settings are erased and the RP
+                   restarts). Needs
                    --force and saves the settings flash first (put it back
                    with `restore`)
 
@@ -29,8 +29,8 @@ import time
 
 import swd
 
-TIMERAWL = 0x40054028
-FLASH_END = 0x10200000  # 2 MB flash on the SidecarTridge Multi-device
+TIMERAWL = 0x400B0028  # TIMER0
+FLASH_END = 0x10200000  # the settings end at 2 MB of the Pico 2 W's 4 MB
 BOUNCE_MS = 15
 
 SYMBOLS = ("menuScreenActive", "keepActive", "_config_flash_start")

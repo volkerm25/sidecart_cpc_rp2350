@@ -12,13 +12,13 @@ redirect_from:
 # Programming SidecarTridge Multi-device
 {: .no_toc }
 
-This section provides developers with in-depth guidance on programming the Multi-device board. It mainly covers the development of new applications or "microfirmware apps" for the RP2040 microcontroller. The guide is structured to help you understand the architecture of the Multi-device board, the microfirmware apps, and how to set up your development environment.
+This section provides developers with in-depth guidance on programming the Multi-device board. It mainly covers the development of new applications or "microfirmware apps" for the RP2350 microcontroller. The guide is structured to help you understand the architecture of the Multi-device board, the microfirmware apps, and how to set up your development environment.
 
 {: .warning}
-This guide applies to the new version 2.0 of the firmware in beta stage.
+This is the microfirmware template's guide, adapted to this project: a CPC emulator for the **Raspberry Pi Pico 2 W (RP2350)**. The firmware runs alone; there is no Booster, no app catalogue and no lookup table. The template's own guide, for the Pico W, is at <https://docs.sidecartridge.com/sidecartridge-multidevice/programming/>. [AGENTS.md](AGENTS.md) has the commands to build and install this firmware.
 
 {: .note}
-Starting with template `v1.1.0` the framework adopts the architecture used in `md-drives-emulator`: 192 KB of general-purpose RAM, a single 64 KB ROM4 bank served entirely by chained DMA, and a polled ROM3 DMA-ring command channel dispatched through `chandler`. The "Microfirmware design" sections below describe this layout. Apps written against earlier templates must migrate (see `CHANGELOG.md`).
+Starting with template `v1.1.0` the framework adopts the architecture used in `md-drives-emulator`: general-purpose RAM (448 KB here), a single 64 KB ROM4 bank served entirely by chained DMA, and a polled ROM3 DMA-ring command channel dispatched through `chandler`. The "Microfirmware design" sections below describe this layout. Apps written against earlier templates must migrate (see `CHANGELOG.md`).
 
 
 
@@ -50,16 +50,16 @@ If you want to contribute to the projects as a developer, you'll need a Raspberr
 
 ### Setup a Raspberry Pi Pico development environment from scratch
 
-If you are not familiar with the development on the Raspberry Pi Pico or RP2040, we recommend you to follow the [Getting Started with Raspberry Pi Pico](https://datasheets.raspberrypi.org/pico/getting-started-with-pico.pdf) guide. This guide will help you to setup the Raspberry Pi Pico development environment from scratch.
+If you are not familiar with the development on the Raspberry Pi Pico or RP2350, we recommend you to follow the [Getting Started with Raspberry Pi Pico](https://datasheets.raspberrypi.org/pico/getting-started-with-pico.pdf) guide. This guide will help you to setup the Raspberry Pi Pico development environment from scratch.
 
 We also think it's very important to setup the picoprobe debugging hardware. The picoprobe is a hardware debugger that will allow you to debug the code running on the Raspberry Pi Pico. You can find more information in this two excellent tutorials from Shawn Hymel:
 - [Raspberry Pi Pico and RP2040 - C/C++ Part 1: Blink and VS Code](https://www.digikey.es/en/maker/projects/raspberry-pi-pico-and-rp2040-cc-part-1-blink-and-vs-code/7102fb8bca95452e9df6150f39ae8422)
 - [Raspberry Pi Pico and RP2040 - C/C++ Part 2 Debugging with VS Code](https://www.digikey.es/en/maker/projects/raspberry-pi-pico-and-rp2040-cc-part-2-debugging-with-vs-code/470abc7efb07432b82c95f6f67f184c0)
 
 To support the debugging the SidecarTridge has four pins that are connected to the picoprobe hardware debugger. These pins are:
-- UART TX: This pin is used to send the debug information from the RP2040 to the picoprobe hardware debugger.
-- UART RX: This pin is used to send the debug information from the picoprobe hardware debugger to the RP2040.
-- GND: Two ground pins. One MUST connect to the GND of the Raspberry Pi Pico W (the middle connector between DEBUG and SWCLK and SWDIO) and the other MUST connect to the GND of the picoprobe hardware debugger. Don't let this pins floating, otherwise the debugging will not work.
+- UART TX: This pin is used to send the debug information from the RP2350 to the picoprobe hardware debugger.
+- UART RX: This pin is used to send the debug information from the picoprobe hardware debugger to the RP2350.
+- GND: Two ground pins. One MUST connect to the GND of the Raspberry Pi Pico 2 W (the middle connector between DEBUG and SWCLK and SWDIO) and the other MUST connect to the GND of the picoprobe hardware debugger. Don't let this pins floating, otherwise the debugging will not work.
 
 Also a good tutorial about setting up a debugging environment with the picoprobe can be found in the [Raspberry Pi Debug Probe](https://www.raspberrypi.com/documentation/microcontrollers/debug-probe.html) tutorial.
 
@@ -112,55 +112,39 @@ set PICO_OPENOCD_PATH=C:\Path\to\openocd\tcl
 Before starting with the programming of the Multi-device board, it is important to understand the two basic ROM emulation modes available and describe in detail in the section [Architecture and Design](/sidecartridge-multidevice/architecture_and_design/#the-multi-device-board-from-the-atari-st-perspective). To summarize the two modes:
 
 - Full ROM emulation mode: the Atari ST effortlessly reads the shared RAM memory as if perusing through a full address range of the ROM memory expansion, void of any perceptible differences. The Atari ST is NOT aware of the existence of the Multi-device.
-- Hybrid ROM emulation mode: the Atari ST accesses the shared RAM memory but only a specific subrange of addresses of the ROM memory expansion. The other subranges are allocated to implement a command protocol between the host and the microcontroller, fostering an interactive session with applications running on the RP2040. The Atari ST is aware of the existence of the Multi-device.
+- Hybrid ROM emulation mode: the Atari ST accesses the shared RAM memory but only a specific subrange of addresses of the ROM memory expansion. The other subranges are allocated to implement a command protocol between the host and the microcontroller, fostering an interactive session with applications running on the RP2350. The Atari ST is aware of the existence of the Multi-device.
 
 ## The Microfirmware apps
 
 ### What is a Microfirmware app?
 
-The Microfirmware app is designed to run as a stand alone rp2040/rp235x plus the computer side firmware that communicates with it. The key components include:  
+The Microfirmware app is designed to run as a stand alone RP2350 plus the computer side firmware that communicates with it. The key components include:  
 
 - **Microfirmware app Core**  
   The heart of the system, responsible for handling the micro SD card, communicating with the remote computer and providing the web interface if needed.  
 
 - **Global Settings**  
-  Stored in flash memory, these settings apply to the entire device and its apps. The microfirmware app does only read the settings, it does not modify them.
+  Stored in flash memory, these settings hold what concerns the device, such as Wi-Fi. They keep the Booster's names and format, but here the app creates them itself.
 
 - **Local Settings**  
-  Each app has its own isolated configuration stored in flash memory, ensuring app-specific settings remain independent. This section is read and written by the app.
+  The app's own configuration, stored in a fixed flash sector. This section is read and written by the app.
 
 - **Computer firmware**  
-  The Booster app uses the remote computer as the terminal and implements the logic to communicate with the microfirmware app. Since it runs in ROM, it can be challenging to debug and develop it. Try to put all the debugging code in the microfirmware app and use the computer as a terminal. 
+  The app uses the remote computer as the terminal and implements the logic to communicate with the microfirmware app. Since it runs in ROM, it can be challenging to debug and develop it. Try to put all the debugging code in the microfirmware app and use the computer as a terminal. 
 
 ### General Memory Map  
 
-The Pico W and Pico 2W feature a **2MB flash memory**, structured as follows:  
+The Pico 2 W has **4 MB of flash memory**. `rp/src/memmap_rp.ld` divides it as follows:
 
-```plaintext
-+-----------------------------------------------------+
-|                                                     |
-|              MICROFIRMWARE APP (1152K)              |  0x10000000
-|          Active microfirmware flash space           |
-|                                                     |
-+-----------------------------------------------------+
-...
-+-----------------------------------------------------+
-|                                                     |
-|                  CONFIG FLASH (120K)                |  0x101E0000
-|             Microfirmwares configurations           |
-|                                                     |
-+-----------------------------------------------------+
-|                                                     |
-|              GLOBAL LOOKUP TABLE (4K)               |  0x101FE000
-|  Microfirmwares mapping to configuration sectors    |
-|                                                     |
-+-----------------------------------------------------+
-|                                                     |
-|              GLOBAL SETTINGS (4K)                   |  0x101FF000
-|           Device-wide configurations                |
-|                                                     |
-+-----------------------------------------------------+
-```
+| Address | Size | Region | Use |
+| --- | --- | --- | --- |
+| `0x10000000` | 1024 KB | `FLASH` | The firmware |
+| `0x10100000` | 128 KB | `ROM_TEMP` | The ST's cartridge image, in the first 12 KB |
+| `0x10103000` | 64 KB | `CPCPLUG_FLASH` | Expansion ROMs that are plugged in |
+| `0x10120000` | 84 KB | `CPCROMS_FLASH` | The CPC's ROMs, copied from the SD card |
+| `0x101E0000` | 4 KB | `CONFIG_FLASH` | The app's settings |
+| `0x101FF000` | 4 KB | `GLOBAL_CONFIG_FLASH` | The global settings |
+| `0x10200000` | 1024 KB | `FWUPDATE_FLASH` | A new firmware received over Wi-Fi, until it is installed |
 
 ## How to Create a New Firmware Project Using `md-microfirmware-template`
 
@@ -215,15 +199,16 @@ This pulls in essential dependencies like:
 
 ### 4. **Build the Project**  
 
-The main build script is `build.sh`, located in the root directory of the project executes both `buid.sh` scripts in the `/rp` and `/target` folders. The script in the `/rp` folder builds the microfirmware app for the RP2040, while the script in the `/target` folder builds the computer firmware for the target computer.
+The main build script is `build.sh`, located in the root directory of the project executes both `buid.sh` scripts in the `/rp` and `/target` folders. The script in the `/rp` folder builds the microfirmware app for the RP2350, while the script in the `/target` folder builds the computer firmware for the target computer.
 
 The parameters for the build script are:
-1. The target device. In this version it can be `pico_w`.
+1. The target device. Here it is always `pico2_w`.
 2. The build type. It can be `debug` or `release`. `debug` will create a version with debug symbols and output traces through the UART. `release` will create a version without debug symbols and output traces.
-3. The UUID of the app. This is a valid UUID v4 that will be used to identify the app. It must be unique for each app. The UUID is used to create the lookup table in the flash memory and to create the app info file. During development time, you can use the UUID `44444444-4444-4444-8444-444444444444` to test the app. 
+3. The UUID of the app. It names the files in `dist/`; the firmware itself does not depend on it. `make build` passes this project's UUID, the clock and the voltage, so use that for a firmware you want to install.
 
 ```bash
-./build.sh pico_w debug 44444444-4444-4444-8444-444444444444
+make build                    # release
+make build BUILD_TYPE=debug   # with output on the UART
 ```
 
 ![Clone template 5.2](/sidecartridge-multidevice/assets/images/md-microfirmware-template-howto-5.2.png)
@@ -233,21 +218,14 @@ and after a few seconds, you will see the build process output in the terminal.
 ![Clone template 5.3](/sidecartridge-multidevice/assets/images/md-microfirmware-template-howto-5.3.png)
 
 In the `/dist` folder, you will find:
-- the `44444444-4444-4444-8444-444444444444.uf2` binary file with the microfirmware app. 
-- the `44444444-4444-4444-8444-444444444444.json` file with the app information. This file is used by the Booster app to identify the app and show it in the list of apps.
-- the `44444444-4444-4444-8444-444444444444.md5` file with the md5 checksum of the binary file. This file is used by the Booster app to verify the integrity of the binary file.
+- `<UUID>-<version>.uf2`: the firmware.
+- `<UUID>.json`: the app's description.
+- `rp.uf2.md5sum`: the MD5 of the firmware, which is in the description too.
 
-![Clone template 5.4](/sidecartridge-multidevice/assets/images/md-microfirmware-template-howto-5.4.png)
+There are two ways to install the firmware:
 
-The developer can now deploy the uf2 file to the Raspberry Pi Pico W using the `picotool` command line tool. For example:
-
-```bash
-picotool load dist/44444444-4444-4444-8444-444444444444.uf2
-```
-
-And rebooting the board connected to the computer will load the new firmware if the uf2 file is valid and in the Booster app the developer has selected the option to launch the `DEV APP`
-
-But this is not a very quick way to develop a firmware. It's much easier to use the `picoprobe` hardware debugger and Visual Studio code to debug the code. 
+- **Over USB**, the first time: take the Pico 2 W out of the cartridge, hold **BOOTSEL** while you plug it into the PC, and copy the `.uf2` file to the drive `RP2350`. Never connect USB while the cartridge sits in the ST.
+- **Over Wi-Fi**, after that: `make upload IP=<address>` builds it and sends it while the ST shows the setup menu, which shows the address.
 
 ### 5. **Open the Project in VS Code**  
 
@@ -293,7 +271,7 @@ These libraries are part of the `rp` project and are included in the repository:
 
  - httpc: A lightweight HTTP client library for making requests to web servers, used for fetching updates and resources.
 - settings: The `rp-settings` library.
-- u8g2: A graphics library for rendering text and images on various display types, used for the external display support in the Booster Core.
+- u8g2: A graphics library for rendering text and images on various display types, used for the setup menu.
 
 ### Project structure
 
@@ -301,16 +279,16 @@ These libraries are part of the `rp` project and are included in the repository:
 
 The project is structure in two very different folders with code:
 
-- `/rp`: where the code deployed in the RP2040 is located. This code is compiled and linked with the RP2040 SDK.
+- `/rp`: where the code deployed in the RP2350 is located. This code is compiled and linked with the RP2350 SDK.
 - `/target`: where the code for the target computer is located. The spirit of this folder is contain the code that will be compiled for the remote computer target. In this project the code is for `atarist`, so a folder `/target/atarist` is created. The code in this folder is compiled with the `atarist-toolkit-docker` project. This project is a docker image that contains all the tools needed to compile the code for the Atari ST/STE/MegaST/MegaSTE computers.
 
 The binary file generated by the `build.sh` file in the `/target/atarist` folder must create a C array that should be included in the `/rp/src/include` folder with the filename `target_firmware.h`. The binary content of this array should be copied to the `ROM_IN_RAM` section of the RAM. 
 
-The goal of this architecture is to have a clean separation between the code that runs in the RP2040 and the code that runs in the remote computer. Starting in version 2 of the firmware we will try to put as much code as possible in the `rp` folder. In 2025 is much easier to develop code for the RP2040 than for the Atari ST/STE/MegaST/MegaSTE computers. Hence, the code for the remote computers (Atari ST or any other future computers that we want to support) should be as minimal as possible and strictly focused on implementing the emulation of the targe device (ROM, Floppy, HD, RTC, Network, etc) and the communication with the RP2040.
+The goal of this architecture is to have a clean separation between the code that runs in the RP2350 and the code that runs in the remote computer. Starting in version 2 of the firmware we will try to put as much code as possible in the `rp` folder. In 2025 is much easier to develop code for the RP2350 than for the Atari ST/STE/MegaST/MegaSTE computers. Hence, the code for the remote computers (Atari ST or any other future computers that we want to support) should be as minimal as possible and strictly focused on implementing the emulation of the targe device (ROM, Floppy, HD, RTC, Network, etc) and the communication with the RP2350.
 
-#### The RP2040 and RP235x codebase
+#### The RP2350 codebase
 
-The code in the `/rp` folder is the code that will be compiled and linked with the RP2040 SDK. This code is responsible for handling the micro SD card, communicating with the remote computer, networking and providing the web interface if needed. 
+The code in the `/rp` folder is the code that will be compiled and linked with the RP2350 SDK. This code is responsible for handling the micro SD card, communicating with the remote computer, networking and providing the web interface if needed. 
 
 Apart from the libraries described in the previous sections (`Pico-SDK`, `Pico-Extras`, `no-OS-FatFS-SD-SDIO-SPI-RPi-Pico`, `httpc`, `settings` and `u8g2`), the code in the `/rp` folder is composed os several boilerplate modules that are used to implement the basic features of the microfirmware app. These modules are:
 
@@ -329,40 +307,7 @@ static SettingsConfigEntry defaultEntries[] = {
 };
 ```
 
-The local settings has to be initialized in the `main.c` file of the app once we have already verified that the app uuid key of the app exists and it is correct. The `CURRENT_APP_UUID_KEY` is the uuid of the app that is being executed.
-
-The `aconfig_init` function will check if the app uuid key exists in the lookup table. If it does not exist, it will return an error and the app will be redirected to the booster. If it exists, it will check if the settings are already initialized. If they are not initialized, it will initialize them with the default values defined in the `defaultEntries` array.
-
-```c
-// If we are here, it means the app uuid key is correct. So we can read or
-// initialize the app settings
-err = aconfig_init(CURRENT_APP_UUID_KEY);
-switch (err) {
-  case ACONFIG_SUCCESS:
-    DPRINTF("App settings found and already initialized\n");
-    break;
-  case ACONFIG_APPKEYLOOKUP_ERROR:
-    // The app key is not found in the lookup table. Go to booster.
-    DPRINTF("App key not found in the lookup table. Go to BOOSTER.\n");
-    reset_jump_to_booster();
-    // We should never reach this point
-    break;
-  case ACONFIG_INIT_ERROR:
-    // No settings found. First time the app is executed? Then initialize the
-    // settings
-    DPRINTF("App settings not initialized. Initialize them first\n");
-    err = settings_save(aconfig_getContext(), true);
-    if (err < 0) {
-      // Something went wrong saving the settings. Go to booster.
-      DPRINTF("Error saving settings. Go to BOOSTER.\n");
-      reset_jump_to_booster();
-      // We should never reach this point
-    }
-    // Show the settings
-    settings_print(aconfig_getContext(), NULL);
-    break;
-}
-```
+`main.c` initializes the local settings with `aconfig_init(CURRENT_APP_UUID_KEY)`. They have a fixed sector in flash (`CONFIG_FLASH`). If it holds no valid settings, for instance at the first start, `main.c` writes the default values defined in the `defaultEntries` array. 
 
 After the succesful initialization of the settings, the app can use the `aconfig_getContext()` function to get the context of the settings and use it to read and write the settings, as usual.
 
@@ -377,7 +322,7 @@ After the succesful initialization of the settings, the app can use the `aconfig
 
 ##### blink.c
 
-This module is responsible for handling the blinking of the LED on the Raspberry Pi Pico W. It uses the `pico-sdk` library to control the GPIO pins and implement the blinking functionality. The LED is used to indicate the status of the microfirmware app.
+This module is responsible for handling the blinking of the LED on the Raspberry Pi Pico 2 W. It uses the `pico-sdk` library to control the GPIO pins and implement the blinking functionality. The LED is used to indicate the status of the microfirmware app.
 
 ##### display.c
 
@@ -391,7 +336,7 @@ The `display.c` should be wrapped by a more high level display manager that will
 
 This module is responsible for implementing a simple terminal interface to display text on the external display. It uses the `display.c` module to draw the text and implement the functionality, and also the `tprotocol.h` header file to implement the communication protocol with the remote computer; the core of the microfirmware app.
 
-This modelo implements the commands that listen for remote keystrokes and convert them into ASCII characters that combined form the terminal commands. In this version the terminal commands are very simple and only implement the basic functionality to manage the local settings, exit the app or launch the Booster app.
+This modelo implements the commands that listen for remote keystrokes and convert them into ASCII characters that combined form the terminal commands. In this version the terminal commands are very simple and only implement the basic functionality to manage the local settings, start the CPC or leave to the desktop.
 
 ##### download.c
 
@@ -453,7 +398,7 @@ To emulate a service or device of the remote computer in this module we will hav
 
 This module is responsible for handling the global settings of the microfirmware app. It uses the `settings` library to store and retrieve the global settings. The global settings are stored in flash memory and are used to configure the microfirmware app.
 
-In the global settings we have the parameters that are used for all the apps installed. To avoid misconfigurations during upgrades or downgrades, the list of global default settings is stored in the `defaultEntries` array and is a copy of the values found in the `booster` project. 
+In the global settings we have the parameters that are used for all the apps installed. To avoid misconfigurations during upgrades or downgrades, the list of global default settings is stored in the `defaultEntries` array and keeps the names and defaults of the `booster` project. 
 
 ```c
 static SettingsConfigEntry defaultEntries[] = {
@@ -480,18 +425,7 @@ static SettingsConfigEntry defaultEntries[] = {
     {PARAM_WIFI_SSID, SETTINGS_TYPE_STRING, ""}};
 ```
 
-The global settings has to be initialized in the `main.c` file right after changing the clock speed and voltage. It checks if the current app uuid key is the same as the one in the global settings. If it is not, it will be redirected to the booster. If it is, it will check if the settings are already initialized. If they are not initialized, it will initialize them with the default values defined in the `defaultEntries` array.
-
-```c
-  // Load the global configuration parameters
-  int err = gconfig_init(CURRENT_APP_UUID_KEY);
-  // If the global settings are not intialized, jump to the booster app to
-  // initialize them
-  if (err < 0) {
-    DPRINTF("Settings not initialized. Jump to Booster application\n");
-    reset_jump_to_booster();
-  }
-```
+`main.c` initializes the global settings with `gconfig_init()` right after changing the clock speed and voltage. If the flash has none, it writes the default values defined in the `defaultEntries` array.
 
 Then, access the global settings using the `gconfig_getContext()` function to get the context of the settings and use it to read and write the settings, as usual.
 
@@ -503,7 +437,7 @@ Then, access the global settings using the `gconfig_getContext()` function to ge
   }
 ```
 
-Writing to the global settings is not allowed from the microfirmware apps. Use the Booster app to modify the global settings. 
+The only global settings a user changes are the Wi-Fi's: `wififile.c` takes the network's name and password from `/cpc/wifi.txt` on the SD card.
 
 ##### network.c
 
@@ -587,7 +521,7 @@ If you change any of these files you can find very strange bugs in the app...
 
 ##### commemul.c / commemul.pio (ROM3 command DMA ring)
 
-The cartridge ROM3 region is no longer a data bank. It is reserved for the command channel: the m68k side encodes commands by reading from addresses inside ROM3 (`$FB0000`+), and the RP2040 captures every ROM3 access into a ring buffer.
+The cartridge ROM3 region is no longer a data bank. It is reserved for the command channel: the m68k side encodes commands by reading from addresses inside ROM3 (`$FB0000`+), and the RP2350 captures every ROM3 access into a ring buffer.
 
 `commemul_init()` brings up:
 - A dedicated PIO state machine on `ROM3_GPIO` that waits on the ROM3 chip-select and pushes the 16-bit address onto the RX FIFO.
@@ -661,7 +595,7 @@ This module is responsible for handling the SELECT button on the device.
 The SELECT can have two different functions:
 
 - Short SELECT: Push and release. The template restarts the RP, which brings the app back to its configuration menu.
-- Long SELECT: Push and hold for ten (10) seconds (`SELECT_LONG_RESET`). This is a factory reset: `reset_deviceAndEraseFlash()` erases the global settings and the device restarts into the Booster app, which then clears the settings of every app.
+- Long SELECT: Push and hold for ten (10) seconds (`SELECT_LONG_RESET`). This is a factory reset: `reset_deviceAndEraseFlash()` erases the global and the app's settings and restarts the device, which then creates them with their defaults.
 
 `select_poll()` runs the button's state machine and never blocks. It debounces over 30 ms and calls the long-press callback as soon as the button has been held for `SELECT_LONG_RESET`; otherwise it calls the short-press callback on release. Call it from the main loop and from every long wait, next to `chandler_loop()`. A GPIO edge interrupt set up by `select_configure()` records a press that started and ended while nothing could poll, and the next call handles it.
 
@@ -685,17 +619,17 @@ Example of the code that implemens the high level commands of the terminal. It a
 
 #### Memory mapping
 
-The memory mapping of the Multi-device board is defined in the file `rp/src/memmap_rp.ld` and it performs significant changes to the standard memory mapping of a RP2040 application. The memory mapping of the Multi-device board is:
-- FLASH: Reduced from the 2MBytes found in the Raspberry Pi Pico W boards to 1024Kbytes for the active microfirmware app.
-- RAM: Reduced from the 264KBytes found in the Raspberry Pi Pico W boards to **192Kbytes** (origin `0x20000000`, length `192K`).
-- SCRATCH_X: No changes. Core 1's stack; the template never starts core 1. A build with HTTPS downloads (`APP_DOWNLOAD_HTTPS=1`) gives it to core 0's stack instead, since a TLS handshake came too close to 4Kbytes.
+The memory mapping of the Multi-device board is defined in the file `rp/src/memmap_rp.ld` and it performs significant changes to the standard memory mapping of a RP2350 application. The memory mapping of the Multi-device board is:
+- FLASH: 1024Kbytes of the Pico 2 W's 4MBytes for the firmware. The other regions are listed under [General Memory Map](#general-memory-map).
+- RAM: **448Kbytes** of the RP2350's 520Kbytes (origin `0x20000000`, length `448K`). The CPC's 128Kbytes of memory are in it.
+- SCRATCH_X: Core 1's stack. Core 1 runs the CPC (`rp/src/cpc/cpchost.c`), from **F** in the setup menu on. A build with HTTPS downloads (`APP_DOWNLOAD_HTTPS=1`) gives it to core 0's stack instead, since a TLS handshake came too close to 4Kbytes; that does not go together with the CPC on core 1.
 - SCRATCH_Y: Core 0's stack, all 4Kbytes (`PICO_STACK_SIZE`), with an MPU guard on its bottom 32 bytes: an overflow is a HardFault instead of silent damage. With HTTPS the stack runs on through SCRATCH_X, 8Kbytes, and the guard sits at the bottom of SCRATCH_X.
-- CONFIG_FLASH: FLASH memory reserved for the configuration parameters of the Multi-device board. 4Kbytes.
-- ROM_IN_RAM: RAM memory reserved for the cartridge ROM4 image. **64Kbytes** at `0x20030000`. This is exactly one cartridge ROM bank; the second 64 KB bank is no longer mirrored to RAM since ROM3 is now used as a command channel rather than a data bank.
+- CONFIG_FLASH: FLASH memory reserved for the app's settings. 4Kbytes.
+- ROM_IN_RAM: RAM memory reserved for the cartridge ROM4 image. **64Kbytes** at `0x20070000`. This is exactly one cartridge ROM bank; the second 64 KB bank is no longer mirrored to RAM since ROM3 is now used as a command channel rather than a data bank.
 
-The split between `RAM` (192K) and `ROM_IN_RAM` (64K) is fixed: the ROM4 read engine derives the address it serves from `__rom_in_ram_start__` (a symbol defined by the linker script), and changing the location or size of `ROM_IN_RAM` would require updating both the linker script and the C-side address shift in `init_romemul`.
+The split between `RAM` (448K) and `ROM_IN_RAM` (64K) is fixed: the ROM4 read engine derives the address it serves from `__rom_in_ram_start__` (a symbol defined by the linker script), and changing the location or size of `ROM_IN_RAM` would require updating both the linker script and the C-side address shift in `init_romemul`.
 
-The heap ends where `RAM` ends (`__StackLimit`), so it can never hand out memory inside the cartridge window, and malloc returns NULL when it runs out (`PICO_MALLOC_PANIC=0`): check every allocation. The link guarantees 32Kbytes of heap (`PICO_HEAP_SIZE`); if your static buffers leave less, it fails with ``region `RAM' overflowed``. Keep big buffers off the stack: the setup menu already uses about 1.7Kbytes of core 0's 4Kbytes.
+The heap ends where `RAM` ends (`__StackLimit`), so it can never hand out memory inside the cartridge window, and malloc returns NULL when it runs out (`PICO_MALLOC_PANIC=0`): check every allocation. The link guarantees 19.5Kbytes of heap (`PICO_HEAP_SIZE`, set by `CPC_HEAP_SIZE` in `rp/src/CMakeLists.txt`); if your static buffers leave less, it fails with ``region `RAM' overflowed``. Keep big buffers off the stack: the setup menu already uses about 1.7Kbytes of core 0's 4Kbytes.
 
 ##### Shared 64 KB region layout
 
@@ -703,20 +637,20 @@ The 64 KB `ROM_IN_RAM` region is mirrored 1:1 into the Atari ST address space at
 
 | m68k addr | RP addr      | Size       | Region                                    |
 | --------- | ------------ | ---------- | ----------------------------------------- |
-| `$FA0000` | `0x20030000` | 8 KB max   | **CARTRIDGE** — m68k header + code        |
-| `$FA2000` | `0x20032000` | 4 B        | **CMD_MAGIC_SENTINEL** — m68k polls here for `CMD_NOP` / `CMD_RESET` / `CMD_BOOT_GEM` / `CMD_TERMINAL` |
-| `$FA2004` | `0x20032004` | 4 B        | **RANDOM_TOKEN** — chandler echoes the request token here so `send_sync` returns |
-| `$FA2008` | `0x20032008` | 4 B        | **RANDOM_TOKEN_SEED**                     |
-| `$FA200C` | `0x2003200C` | 4 B        | reserved for framework use (zeroed by `chandler_init`) |
-| `$FA2010` | `0x20032010` | 240 B      | **SHARED_VARIABLES** — 60 indexed 4-byte slots |
-| `$FA2100` | `0x20032100` | 512 B      | **TRANSTABLE** — high-res mask table written by `display_setupU8g2()` |
-| `$FA2300` | `0x20032300` | ~48 KB     | **APP_FREE** — free arena for app-specific buffers |
-| `$FAE0C0` | `0x2003E0C0` | 8000 B     | **FRAMEBUFFER** (320×200 monochrome)      |
-| `$FAFFFF` | `0x2003FFFF` | —          | end of region                             |
+| `$FA0000` | `0x20070000` | 8 KB max   | **CARTRIDGE** — m68k header + code        |
+| `$FA2000` | `0x20072000` | 4 B        | **CMD_MAGIC_SENTINEL** — m68k polls here for `CMD_NOP` / `CMD_RESET` / `CMD_BOOT_GEM` / `CMD_TERMINAL` |
+| `$FA2004` | `0x20072004` | 4 B        | **RANDOM_TOKEN** — chandler echoes the request token here so `send_sync` returns |
+| `$FA2008` | `0x20072008` | 4 B        | **RANDOM_TOKEN_SEED**                     |
+| `$FA200C` | `0x2007200C` | 4 B        | reserved for framework use (zeroed by `chandler_init`) |
+| `$FA2010` | `0x20072010` | 240 B      | **SHARED_VARIABLES** — 60 indexed 4-byte slots |
+| `$FA2100` | `0x20072100` | 512 B      | **TRANSTABLE** — high-res mask table written by `display_setupU8g2()` |
+| `$FA2300` | `0x20072300` | ~48 KB     | **APP_FREE** — free arena for app-specific buffers |
+| `$FAE0C0` | `0x2007E0C0` | 8000 B     | **FRAMEBUFFER** (320×200 monochrome)      |
+| `$FAFFFF` | `0x2007FFFF` | —          | end of region                             |
 
 Why the framebuffer sits at the top:
 - Apps get a single contiguous 48 KB arena (`APP_FREE`) instead of the previous fragmented "above the framebuffer / below the tokens" hole.
-- A framebuffer overrun walks off the end of the 64 KB region into unused RP RAM rather than corrupting the random-token slot or the shared-variables block.
+- A framebuffer overrun walks off the end of the 64 KB region into core 1's stack (`SCRATCH_X`) rather than corrupting the random-token slot or the shared-variables block.
 
 Cartridge code budget:
 - The cartridge image (header + m68k code) MUST fit in the first 8 KB of the region (`$FA0000`–`$FA1FFF`). Anything larger overlaps the shared block and breaks the protocol.
@@ -1043,9 +977,7 @@ An example, a keystroke for the terminal:
 
 #### Prerequisites
 
-Before trying to deploy and debug your first microfirmware app, you must deploy in your Pico W the *Booster* app. This app is responsible for downloading the microfirmware app from the micro SD card and flashing it to the Pico W. The *Booster* app is located in the [repository](https://github.com/sidecartridge/rp2-booster-bootloader). Use the debug version of the *Booster* app to deploy it in your Pico W. The debug version contains the `DEV APP` version with the UUID4 `44444444-4444-4444-8444-444444444444`. This UUID4 is used by the *Booster* app to download the microfirmware app from the micro SD card.
-
-On the web interface of the *Booster* app, select the `DEV APP` application and launch it. This will crete the basic structure for the microfirmware settings.  Without this step, the microfirmware app will not work properly.
+You need a Raspberry Pi Debug Probe on the Pico 2 W's SWD pins and an OpenOCD that knows the RP2350 (`target/rp2350.cfg`). No other firmware has to be installed first. This project has been developed without a probe, so `.vscode/launch.json` and the tools in `tools/dev/` are set up for the RP2350 but have not been used with one yet.
 
 #### Configuring Visual Studio Code
 
@@ -1055,7 +987,7 @@ Review the installation prerequisites in the previous section.
 
 #### Launching the app
 
-When debugging the app it will be automatically placed at the top memory of the flash memory. This is the place where default apps for the RP2040 microcontroller are placed.
+When debugging the app it will be automatically placed at the top memory of the flash memory. This is where the RP2350 starts it from.
 
 ### Building a microfirmware app
 
@@ -1071,25 +1003,19 @@ To build a production ready microfirmware app, follow these steps:
 cd MYREPO
 ```
 
-3. Trigger the `build.sh` script to build the firmware:
+3. Build the firmware (`make build` calls `build.sh`):
 
 To build a release version of the app, run the following command:
 ```sh
-./build.sh pico_w release <YOUR UUID4 HERE>
+make build
 ```
 
 To build a debug version of the app, run the following command:
 ```sh
-./build.sh pico_w debug <YOUR UUID4 HERE>
+make build BUILD_TYPE=debug
 ```
 
-All applications need a unique UUID4. You can generate one using the `uuidgen` command in Linux or macOS, or by using an online UUID generator. If you are developing a new app, you can use the UUID4 for development `44444444-4444-4444-8444-444444444444`.
-
-4. The `dist` folder now houses the files `UUID4.uf2`, the `UUID4.json` file with the app description and the `rp.uf2.md5sum` with the MD5 hash of the binary file generated by the build process. 
-
-5. Copy the `UUID4.uf2` and `UUID4.json` file to the micro SD card `/apps` folder. If you want to host your app in a remote repository, you will have to update or add the content of the `UUID4.json` file to the `apps.json` remote file. 
-
-
+4. The `dist` folder now holds the files described in [Build the Project](#4-build-the-project), which also says how to install the firmware.
 
 ### Issues
 

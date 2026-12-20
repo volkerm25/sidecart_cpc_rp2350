@@ -75,7 +75,9 @@ for pin in "pico-sdk tags/2.2.0" "pico-extras tags/sdk-2.2.0" \
 done
 export PICO_SDK_PATH="$REPO/pico-sdk" PICO_EXTRAS_PATH="$REPO/pico-extras" \
        FATFS_SDK_PATH="$REPO/fatfs-sdk"
-export BOARD_TYPE=pico_w PICO_BOARD=pico_w
+export BOARD_TYPE=pico2_w PICO_BOARD=pico2_w
+# The clock and voltage of the Makefile, which the CPC needs.
+export RP_CLOCK_KHZ="${RP_CLOCK_KHZ:-250000}" RP_VOLTAGE="${RP_VOLTAGE:-VREG_VOLTAGE_1_15}"
 export APP_UUID_KEY="${APP_UUID_KEY:-44444444-4444-4444-8444-444444444444}"
 RELEASE_VERSION="$(tr -d '\r\n ' < "$REPO/version.txt")"
 export RELEASE_VERSION RELEASE_TYPE="${RELEASE_TYPE:-}" DEBUG_MODE

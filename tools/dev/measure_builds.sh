@@ -11,7 +11,7 @@
 # Usage: tools/dev/measure_builds.sh [OUT_DIR]
 #
 # Flags go in through CFLAGS on purpose: passing -DCMAKE_C_FLAGS replaces
-# the Pico toolchain's -mcpu=cortex-m0plus -mthumb and every file fails to
+# the Pico toolchain's -mcpu=cortex-m33 -mthumb and every file fails to
 # assemble.
 set -Eeo pipefail
 
@@ -22,8 +22,8 @@ mkdir -p "$OUT"
 export PICO_SDK_PATH="$REPO/pico-sdk"
 export PICO_EXTRAS_PATH="$REPO/pico-extras"
 export FATFS_SDK_PATH="$REPO/fatfs-sdk"
-export BOARD_TYPE=pico_w
-export PICO_BOARD=pico_w
+export BOARD_TYPE=pico2_w
+export PICO_BOARD=pico2_w
 export APP_UUID_KEY=44444444-4444-4444-8444-444444444444
 export RELEASE_VERSION="$(tr -d '\r\n ' < "$REPO/version.txt")"
 export RELEASE_DATE="measurement"
@@ -41,7 +41,7 @@ build() {
   arm-none-eabi-size -A "$bdir/rp.elf" | grep -E '^\.(text|rodata|data|bss)\s'
   local bss_end
   bss_end=$(grep '__bss_end__ = \.' "$bdir/rp.elf.map" | awk '{print $1}')
-  printf "heap (bss end to 0x20030000): %d bytes\n" $((0x20030000 - bss_end))
+  printf "heap (bss end to 0x20070000): %d bytes\n" $((0x20070000 - bss_end))
 }
 
 build minsizerel-rel MinSizeRel 0

@@ -1,8 +1,15 @@
 # Developer tools
 
 Host-side tools for working on this microfirmware with the hardware attached: a SidecarTridge
-Multi-device on an Atari ST, with a Raspberry Pi Debug Probe wired to the RP2040's SWD pins and to
-its debug UART (GPIO 0/1). Python tools use the standard library only.
+Multi-device with a Pico 2 W on an Atari ST, with a Raspberry Pi Debug Probe wired to the RP2350's
+SWD pins and to its debug UART (GPIO 0/1). Python tools use the standard library only.
+
+**Not tried on an RP2350 yet.** The tools come from the template for the RP2040, where they were used.
+Their addresses, core names and OpenOCD target are now the RP2350's, from the SDK's headers, but this
+project has been developed without a Debug Probe. Only the builds (`flash.sh --build-only`,
+`measure_builds.sh`) have been run. Measured times and behaviour described below are the RP2040's.
+They need an OpenOCD with `target/rp2350.cfg`. Without a probe, use `make upload IP=<address>`
+(see `AGENTS.md`).
 
 ## Firmware support these tools rely on
 
@@ -80,7 +87,7 @@ a hung RP. Memory is read while the CPU keeps running.
 python3 tools/dev/swd.py running tools/dev/builds/debug/rp.elf   # booted this firmware?
 python3 tools/dev/swd.py verify tools/dev/builds/debug/rp.elf    # flash identical to the ELF?
 python3 tools/dev/swd.py build-id                                # which build is on the RP?
-python3 tools/dev/swd.py read 0x2003e0c0 8000 fb.bin             # dump memory
+python3 tools/dev/swd.py read 0x2007e0c0 8000 fb.bin             # dump memory
 python3 tools/dev/swd.py program tools/dev/builds/debug/rp.elf   # flash through the probe
 python3 tools/dev/swd.py screen menu.png                         # the setup menu as the ST shows it
 python3 tools/dev/swd.py text                                    # the setup menu as text
@@ -117,7 +124,7 @@ window address from the ELF; without `--elf` they use the cached ELF whose build
 carries, so flash the build with `flash.sh` first.
 
 `program` halts both cores and stops every PIO state machine and DMA channel before it writes:
-halting the cores does not stop the RP2040's DMA, and while the ST touches the cartridge the ROM3
+halting the cores does not stop the RP2350's DMA, and while the ST touches the cartridge the ROM3
 capture ring keeps writing bus samples into RAM, where the flash write stages its data (it has
 programmed bus samples into an image). Flash through the probe with this tool, not with OpenOCD's
 own `program`.
@@ -133,21 +140,21 @@ and PIO stopped. If an old build shows that symptom, run `swd.py reset` or power
 applies to a VS Code debug session's restart button.
 
 OpenOCD loads small routines into a RAM work area (`verify_image`'s CRC, the flash-size probe of a GDB
-connect). `rp2040.cfg` puts it at `0x20010000`, inside this firmware's RAM, where it once overwrote
+connect). Its default lies inside the firmware's RAM, where on the RP2040 it once overwrote
 the Wi-Fi driver's async context and the next `cyw43_arch_poll()` HardFaulted. `swd.py` gives every
 run that does not write flash a 4 KB work area in `SCRATCH_X` instead, backed up and restored: that
-is core 1's stack, and this firmware never starts core 1. A firmware that does must move it. Flash
-writes keep the default, with the cores halted and a reset after. Do not attach GDB (`postmortem`)
-while the RP is rebooting: the flash probe of the connect, landing while boot2 sets up XIP, left
+is core 1's stack. Core 1 runs the CPC from **F** in the setup menu on, so use `verify` and
+`postmortem` before that. Flash writes keep the default, with the cores halted and a reset after. Do not attach GDB (`postmortem`)
+while the RP is rebooting: the flash probe of the connect, landing while the chip sets up XIP, left
 flash unreadable and the firmware executing zeros until the next reset.
 
-A halted RP can still be read. Halting core 1 also pauses the RP2040's timer, so after a debugger
+A halted RP can still be read. Halting core 1 also pauses the RP2350's timer, so after a debugger
 halt run `resume`, which releases both cores; OpenOCD's own `resume` fails in a new OpenOCD run.
 
-`select` needs no firmware code: it forces the SELECT pin's input high through the RP2040's GPIO
+`select` needs no firmware code: it forces the SELECT pin's input high through the RP2350's GPIO
 input override for 300 ms (`short`) or `SELECT_LONG_RESET` + 1 s (`long`). A long press needs
 `--force`, because in a microfirmware that wires SELECT the usual way it is a factory reset: it
-erases the global settings, and Booster then clears every app's settings. In this template a short
+erases the global and the app's settings. A short
 press restarts the RP. `select release` clears an
 override left behind. The press is held inside one OpenOCD session, so nothing else can use the
 probe until it ends: to look at the device during a press, put the reads in that same session

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-swd — read, check and drive a running RP2040 through the Debug Probe.
+swd — read, check and drive a running RP2350 through the Debug Probe.
 
 Single-file, stdlib-only (Python >= 3.10). Runs OpenOCD with the CMSIS-DAP
 probe for each command. It never uses the firmware's own services: memory is
@@ -80,7 +80,7 @@ and scratch registers, with code addresses resolved to source lines.
 `postmortem` halts the RP and prints both cores' backtraces, the registers, the
 watchdog registers and key variables through GDB
 ($ARM_GDB_PATH/bin/arm-none-eabi-gdb or arm-none-eabi-gdb), then resumes it
-unless --leave-halted. Halting stops the cartridge bus and pauses the RP2040's
+unless --leave-halted. Halting stops the cartridge bus and pauses the RP2350's
 timer until the RP resumes, so the ST sees a dead cartridge meanwhile.
 
 OpenOCD is $OPENOCD, `openocd` on PATH, or ../pico/openocd/src/openocd next to
@@ -117,8 +117,9 @@ VTOR = 0xE000ED08
 DHCSR = 0xE000EDF0
 DHCSR_S_HALT = 1 << 17
 DHCSR_RELEASE = 0xA05F0000  # DBGKEY; clears C_HALT and C_DEBUGEN
-CORES = ("rp2040.core0", "rp2040.core1")
-IO_BANK0 = 0x40014000
+# The names in OpenOCD's rp2350.cfg; addresses from the SDK's RP2350 headers.
+CORES = ("rp2350.cm0", "rp2350.cm1")
+IO_BANK0 = 0x40028000
 INOVER_SHIFT = 16
 INOVER_HIGH = 3
 SELECT_SHORT_MS = 300
@@ -129,8 +130,8 @@ MB_SEQ, MB_ACK, MB_KIND, MB_RESULT, MB_CMD, MB_SIZE, MB_PAYLOAD = (
     4, 8, 12, 16, 20, 22, 24)
 MAILBOX_WORDS = 16
 KIND_PROTOCOL, KIND_APP = 1, 2
-WATCHDOG_REASON = 0x40058008
-WATCHDOG_SCRATCH0 = 0x4005800C
+WATCHDOG_REASON = 0x400D8008
+WATCHDOG_SCRATCH0 = 0x400D800C
 GDB_PORT = 3333
 # Variables postmortem prints when the ELF has them (emul.c, chandler.c,
 # commemul.c); a build without one simply lacks it. Add the app's own here.
@@ -148,7 +149,7 @@ BUILD_ID_SYMBOL = "release_build_id"
 # `ring --mark` keeps its position. RING_PARAMS 32-bit parameters are printed.
 COMMEMUL_C = os.path.join(REPO, "rp", "src", "commemul.c")
 DMA_BASE, DMA_CHANNEL_STRIDE, DMA_WRITE_ADDR, DMA_CHANNELS = (
-    0x50000000, 0x40, 0x04, 12)
+    0x50000000, 0x40, 0x04, 16)
 RING_MARK = os.path.join(HERE, "logs", "ring.mark")
 RING_PARAMS = 4
 # The shared variables are one block of CHANDLER_SHARED_VARIABLES_SLOTS indexed
@@ -173,23 +174,22 @@ def openocd_command(work_area: bool = False) -> list[str]:
         os.path.dirname(os.path.realpath(ocd)), "..", "tcl")
     if os.path.isfile(os.path.join(scripts, "interface", "cmsis-dap.cfg")):
         cmd += ["-s", scripts]
-    cmd += ["-f", "interface/cmsis-dap.cfg", "-f", "target/rp2040.cfg",
+    cmd += ["-f", "interface/cmsis-dap.cfg", "-f", "target/rp2350.cfg",
             "-c", "adapter speed 5000"]
-    # OpenOCD's rp2040.cfg puts its work area, where it loads routines such as
-    # verify_image's CRC and the flash-size probe of a GDB connect, at
-    # 0x20010000: inside the firmware's live RAM. After flashing, the CRC
-    # routine was found there, over the Wi-Fi driver's async context (its
-    # first word, 0x20004602, is the routine's first two instructions), and
-    # the next cyw43_arch_poll() HardFaulted. Every run that does not write
-    # flash gets a 4 KB work area in SCRATCH_X instead, which is core 1's
-    # stack in a firmware that never starts core 1 (core 0's stack guard is at
-    # the bottom of SCRATCH_Y, above it), backed up and restored. In a build
+    # OpenOCD puts its work area, where it loads routines such as
+    # verify_image's CRC and the flash-size probe of a GDB connect, inside the
+    # firmware's live RAM. On the RP2040 the CRC routine was once found over
+    # the Wi-Fi driver's async context, and the next cyw43_arch_poll()
+    # HardFaulted. Every run that does not write flash gets a 4 KB work area in
+    # SCRATCH_X instead, backed up and restored. That is core 1's stack, and
+    # core 1 runs the CPC from [F] on: use these commands in the setup menu,
+    # before the CPC has started. In a build
     # with HTTPS downloads core 0's stack runs on down through SCRATCH_X; the
     # work area is only used with the cores halted, and the backup puts the
     # stack back. Flash writes keep the default: they halt the cores first and
     # reset the chip after.
     if not work_area:
-        cmd += ["-c", "rp2040.core0 configure -work-area-phys 0x20040000 "
+        cmd += ["-c", f"{CORES[0]} configure -work-area-phys 0x20080000 "
                       "-work-area-size 0x1000 -work-area-backup 1"]
     return cmd
 
@@ -824,7 +824,7 @@ def cmd_heap(args: argparse.Namespace) -> int:
 
 def cmd_resume(args: argparse.Namespace) -> int:
     """Release both cores from a debug halt. OpenOCD's own resume fails in a
-    new OpenOCD run, and a halted core 1 also pauses the RP2040's timer,
+    new OpenOCD run, and a halted core 1 also pauses the RP2350's timer,
     which leaves core 0 asleep forever."""
     commands = []
     for core in CORES:
@@ -855,8 +855,8 @@ def cmd_select(args: argparse.Namespace) -> int:
         return 0
     if args.press == "long" and not args.force:
         raise SwdError("a long press is a factory reset: it erases the global "
-                       "settings, and Booster then clears every app's "
-                       "settings (reset_deviceAndEraseFlash): add --force")
+                       "and the app's settings "
+                       "(reset_deviceAndEraseFlash): add --force")
     hold = args.hold_ms or (SELECT_SHORT_MS if args.press == "short"
                             else defs["SELECT_LONG_RESET"] + 1000)
     pressed = normal | (INOVER_HIGH << INOVER_SHIFT)
@@ -951,7 +951,7 @@ def cmd_app(args: argparse.Namespace) -> int:
 def resolve_address(elf: str, address: int) -> str:
     """`function at file:line` for a code address, or '' when not code."""
     if not (0x10000000 <= address < 0x10100000 or
-            0x20000000 <= address < 0x20030000):
+            0x20000000 <= address < 0x20070000):
         return ""
     out = subprocess.run(["arm-none-eabi-addr2line", "-f", "-i", "-p", "-e",
                           elf, f"0x{address & ~1:08x}"],
@@ -1050,9 +1050,9 @@ def cmd_postmortem(args: argparse.Namespace) -> int:
     return cmd_resume(args)
 
 
-PSM_WDSEL = 0x40010008
-PSM_WDSEL_ALL_BUT_OSCILLATORS = 0x0001FFFC
-WATCHDOG_CTRL = 0x40058000
+PSM_WDSEL = 0x40018008
+PSM_WDSEL_ALL_BUT_OSCILLATORS = 0x01FFFFF3
+WATCHDOG_CTRL = 0x400D8000
 WATCHDOG_CTRL_TRIGGER = 0x80000000
 
 
@@ -1083,16 +1083,16 @@ def chip_reset() -> None:
 
 
 DMA_BASE = 0x50000000
-DMA_CHANNELS = 12
+DMA_CHANNELS = 16
 DMA_AL1_CTRL = 0x10      # CTRL alias that does not trigger the channel
-DMA_CHAN_ABORT = 0x50000444
-PIO_CTRL = (0x50200000, 0x50300000)
+DMA_CHAN_ABORT = 0x50000464
+PIO_CTRL = (0x50200000, 0x50300000, 0x50400000)
 
 
 def quiesce_commands() -> list[str]:
     """Halt both cores, then stop every PIO state machine and DMA channel.
 
-    Halting the cores does not stop the RP2040's DMA: the ROM3 capture ring
+    Halting the cores does not stop the RP2350's DMA: the ROM3 capture ring
     keeps writing bus samples into RAM for as long as the ST touches the
     cartridge. A flash write that stages its data in that RAM then programs
     bus samples instead of code (it happened: 20 bytes of an image arrived as
@@ -1132,7 +1132,7 @@ def cmd_reset(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="swd.py", description="Read and check a running RP2040 over SWD.")
+        prog="swd.py", description="Read and check a running RP2350 over SWD.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     r = sub.add_parser("running", help="wait until the RP runs the ELF")
