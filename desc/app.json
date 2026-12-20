@@ -1,8 +1,8 @@
 {
   "uuid": "<APP_UUID>",
   "name": "Amstrad CPC Emulator",
-  "description": "Amstrad CPC 664 emulator: the RP2040 runs the CPC, the Atari ST shows the picture, plays the sound on its YM2149 and supplies keyboard and joystick. DSK disc images and the CPC ROMs from the SD card. <a target='_blank' href='https://github.com/volkerm25/sidecart_cpc_emu#what-you-need'>Learn more</a>",
-  "image": "https://raw.githubusercontent.com/volkerm25/sidecart_cpc_emu/main/icon.png",
+  "description": "Amstrad CPC 6128 and 664 emulator for a Pico 2 W in the cartridge (not for the Pico W): the RP2350 runs the CPC with all 128 KB, the Atari ST shows the picture, plays the sound on its YM2149 and supplies keyboard and joystick. DSK disc images and the CPC ROMs from the SD card. <a target='_blank' href='https://github.com/volkerm25/sidecart_cpc_rp2350#what-you-need'>Learn more</a>",
+  "image": "https://raw.githubusercontent.com/volkerm25/sidecart_cpc_rp2350/main/icon.png",
   "tags": [
     "Emulator",
     "Amstrad CPC"
@@ -13,7 +13,7 @@
     "MegaST",
     "MegaSTE"
   ],
-  "binary": "https://github.com/volkerm25/sidecart_cpc_emu/releases/download/<APP_VERSION>/<APP_UUID>-<APP_VERSION>.uf2",
+  "binary": "https://github.com/volkerm25/sidecart_cpc_rp2350/releases/download/<APP_VERSION>/<APP_UUID>-<APP_VERSION>.uf2",
   "md5": "<BINARY_MD5_HASH>",
   "version": "<APP_VERSION>"
 }

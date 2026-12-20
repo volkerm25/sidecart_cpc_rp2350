@@ -1,6 +1,27 @@
 # Changelog
 
-## v0.3.0 (2026-12-19) - release
+## v0.1.0 (2026-12-20)
+
+The first version for the Raspberry Pi Pico 2 W (RP2350). It starts from
+[sidecart_cpc_emu](https://github.com/volkerm25/sidecart_cpc_emu) v0.3.0,
+the CPC 664 for the Pico W. Its versions follow below, then those of the
+microfirmware template it was built on.
+
+- **CPC 6128 with all 128 KB in RAM**, next to the 664: **M** in the F10 menu
+  changes the model. Games that need 128 KB run, such as The Guild of
+  Thieves, Jinxter and Corruption. `/cpc/extra.ram` is not used any more.
+- **No Booster.** The firmware runs alone. It is installed over USB once;
+  later versions come over Wi-Fi while the ST shows the setup menu
+  (`tools/upload.py`).
+- **80-column text below a picture is sharp.** The ST changes from low to
+  medium resolution within the picture.
+- **Turbo**: **T** in the F10 menu runs the CPC at twice its speed.
+- **The F10 menu shows the CPC's speed** and how busy the emulation is.
+- **The LED flickers** while the CPC reads its disc.
+- **Fixed: after some minutes the picture could shift** and show wrong
+  colours until the ST was reset.
+
+## sidecart_cpc_emu v0.3.0 (2026-12-19) - release
 
 Expansion ROMs, programs that need 128 KB, and tall pictures.
 
@@ -20,7 +41,7 @@ Expansion ROMs, programs that need 128 KB, and tall pictures.
 - States saved with v0.2.0 do not load any more ("State from another
   version"). New ones are smaller for games that use 64 KB.
 
-## v0.2.0 (2026-12-19) - release
+## sidecart_cpc_emu v0.2.0 (2026-12-19) - release
 
 Saved games, and more discs that start and show the right picture.
 
@@ -40,7 +61,7 @@ Saved games, and more discs that start and show the right picture.
 - `cpctest` can save and load a state and check that the game runs on
   exactly as before (`CPCTEST_STATE`).
 
-## v0.1.0 (2026-12-18) - release
+## sidecart_cpc_emu v0.1.0 (2026-12-18) - release
 
 The first release of the Amstrad CPC emulator, in the store's Testing
 channel. The RP2040 runs an Amstrad CPC 664 (PAL, 64 KB, AMSDOS), built
@@ -91,7 +112,7 @@ images come from the `/cpc` folder on the SD card, the CPC's ROMs from
   Caprice32's own CRTC as the reference (`cpctest_ref`);
   `tools/host/mkdsk.py` makes a test disc.
 
-## v1.3.0 (2026-09-29) - release
+## microfirmware template v1.3.0 (2026-09-29) - release
 
 A reliability release. The command path between the ST and the RP now
 answers at once and survives bad input, the ST says who it is at every
@@ -278,7 +299,7 @@ With a Raspberry Pi Debug Probe attached:
 
 ---
 
-## v1.2.1 (2026-05-20) - release
+## microfirmware template v1.2.1 (2026-05-20) - release
 
 ### Sync ack: no false positives on missing hardware
 
@@ -304,7 +325,7 @@ Thanks to @neilrackett (PR #5) for the fix.
 
 ---
 
-## v1.2.0 (2026-04-28) - release
+## microfirmware template v1.2.0 (2026-04-28) - release
 
 ### Shared 64 KB region rearranged
 
@@ -340,7 +361,7 @@ is a Cconws demo that clears the screen and prints
 
 ---
 
-## v1.1.0 (2026-04-27) - release
+## microfirmware template v1.1.0 (2026-04-27) - release
 
 Architectural port of the framework improvements introduced in
 md-drives-emulator. Apps derived from previous versions of this template
@@ -412,7 +433,7 @@ will need to migrate (see "Breaking changes" below).
 
 ---
 
-## v0.0.3 (2025-07-01) - release
+## microfirmware template v0.0.3 (2025-07-01) - release
 - First version
 
 ---

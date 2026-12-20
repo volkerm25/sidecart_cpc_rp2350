@@ -1,18 +1,27 @@
-# Amstrad CPC Emulator for the SidecarTridge Multi-device
+# Amstrad CPC Emulator for the SidecarTridge Multi-device with a Pico 2 W
 
-Play Amstrad CPC games on your Atari ST. This microfirmware app turns the
+Play Amstrad CPC games on your Atari ST. This firmware turns the
 [SidecarTridge Multi-device](https://docs.sidecartridge.com/sidecartridge-multidevice/)
 into an Amstrad CPC 6128 or 664: a Raspberry Pi Pico 2 W in the cartridge
 runs the CPC, and the Atari ST shows its picture, plays its sound on the YM2149 and lends it
 keyboard and joystick. Disc images come from the cartridge's SD card.
 
-The project is young (see [CHANGELOG.md](CHANGELOG.md)) and is in the
-store's **Testing** channel. Many games run, but not all; the
-[limits](#what-does-not-work-yet) below say why.
+The project is young (see [CHANGELOG.md](CHANGELOG.md)). Many games run,
+but not all; the [limits](#what-does-not-work-yet) below say why.
+
+It needs a **Raspberry Pi Pico 2 W** in the cartridge in place of the Pico W
+the Multi-device comes with. For the Pico W there is
+[sidecart_cpc_emu](https://github.com/volkerm25/sidecart_cpc_emu), a CPC 664
+that runs under the Booster. This one is a CPC 6128 with all 128 KB in RAM.
+There is no Booster for the Pico 2 W: the firmware runs alone, and to use the
+cartridge's other apps you put the Pico W back.
 
 ## What you need
 
-- A SidecarTridge Multi-device with the Booster firmware and an SD card.
+- A SidecarTridge Multi-device whose Pico W is in a socket, and an SD card.
+- A Raspberry Pi **Pico 2 W** with pin headers. A Pico 2 without the W, a
+  Pico or a Pico W does not work.
+- A PC and a USB cable for the first installation.
 - An Atari ST, STE, Mega ST or Mega STE with a **colour monitor**. The
   CPC's MODE 0 and MODE 1 use the ST's low resolution, MODE 2 its medium
   resolution; with MODE 2 text below a picture the ST changes between them
@@ -30,39 +39,37 @@ store's **Testing** channel. Many games run, but not all; the
 
 ## Installation
 
-The app is in the Testing channel of the
-[SidecarTridge Microfirmware Store](https://md-store.sidecartridge.com/?channel=test#atari-st).
-To install it from the Booster:
+The first time, the firmware goes onto the Pico 2 W over USB:
 
-1. Open the Booster's web page and go to **Apps**. Switch to the
-   **Testing** channel, find **Amstrad CPC Emulator** and click
-   **Download**.
-2. Copy the ROM files to the folder `/cpc/roms` of the SD card. These
-   names work too: `664.rom` for the system ROM, `amsdos_0.5.rom` for
-   AMSDOS. The app creates `/cpc` and `/cpc/roms` at its first start if
-   they are missing, so you can also launch it once and then copy the
-   ROMs.
-3. Launch **Amstrad CPC Emulator** from the Booster.
+1. Take the Pico 2 W out of the cartridge, or do this before you put it in.
+   **Never connect USB while the Pico sits in the cartridge in the ST**: both
+   would supply it with power.
+2. Download `6a6d47a8-bff2-4cce-bf4c-8a155e1d6c6d-<version>.uf2` from the
+   [releases](https://github.com/volkerm25/sidecart_cpc_rp2350/releases), or
+   build it yourself (see [For developers](#for-developers)).
+3. Hold the Pico's **BOOTSEL** button while you plug in the USB cable. A
+   drive named `RP2350` appears on the PC.
+4. Copy the `.uf2` file to that drive. The drive disappears, the Pico
+   restarts, and after a moment its green LED stays on.
+5. Unplug USB. With the ST switched off, put the Pico 2 W into the
+   cartridge's socket, the same way round as the Pico W was.
+6. Copy the ROM files to the folder `/cpc/roms` of the SD card, and put the
+   card into the cartridge. These names work too: `664.rom` for the 664's
+   system ROM, `amsdos_0.5.rom` for AMSDOS. The app creates `/cpc` and
+   `/cpc/roms` at its first start if they are missing.
+7. Switch the ST on. It shows the setup menu; the line `CPC ROMs` says which
+   ROMs were found.
 
-### Installing by hand
-
-1. Download the release from
-   [GitHub](https://github.com/volkerm25/sidecart_cpc_emu/releases):
-   `fb38ddf9-d35d-423e-9384-b6d7be6daf43-<version>.uf2`
-   and `fb38ddf9-d35d-423e-9384-b6d7be6daf43.json`.
-2. Copy both to the `/apps` folder of the SD card. Name the `.uf2` file
-   without the version: `fb38ddf9-d35d-423e-9384-b6d7be6daf43.uf2`.
-3. Create the folder `/cpc/roms` and copy the ROM files into it, as in
-   step 2 above.
-4. Put the SD card back, open the Booster (its web page or its menu on the
-   ST) and launch **Amstrad CPC Emulator**.
+Later versions can come [over Wi-Fi](#updates-over-wi-fi), without taking
+anything apart. To go back, put the Pico W with the Booster into the socket
+again; nothing on it has changed.
 
 At its first start the app copies the ROMs to the cartridge's flash. After
 that the CPC runs even without them on the card.
 
 ## Updates over Wi-Fi
 
-On the Pico 2 W a new version can come from a PC in the same network, with
+A new version can come from a PC in the same network, with
 the cartridge left in the ST:
 
 1. Once: put a text file `/cpc/wifi.txt` on the SD card and start the app.
@@ -75,8 +82,9 @@ the cartridge left in the ST:
    The app keeps both in its flash, so you can delete the file then. The
    Pico 2 W uses 2.4 GHz networks only.
 2. The setup menu shows the address in the line `IP`.
-3. On the PC: `make upload IP=<address>` builds the firmware and sends it;
-   `tools/upload.py <address> <file.uf2>` sends a finished one. The app
+3. On the PC, which needs Python 3 and a copy of this repository:
+   `python3 tools/upload.py <address> <file.uf2>` sends a downloaded version;
+   `make upload IP=<address>` builds the firmware and sends it. The app
    checks it, installs it and resets the ST. Do not switch off meanwhile: if
    the power fails just then, install the UF2 over USB (BOOTSEL).
 
@@ -86,7 +94,6 @@ anyone in the network. From **F** on, Wi-Fi is off.
 ## The SD card
 
 ```
-/apps/                  the app (see Installation)
 /cpc/                   disc images and expansion ROMs
 /cpc/Some Game.dsk
 /cpc/Some Game.rom
@@ -117,7 +124,6 @@ When the ST boots with the cartridge, it shows the app's setup menu:
 | **C** | CPC status (speed, Z80, the text on the CPC's screen) |
 | **S** | Settings |
 | **E** | Leave to the GEM desktop |
-| **X** | Back to the Booster |
 
 The line `CPC ROMs` says which ROMs were found ("6128, 664, AMSDOS") or what is
 missing. A short press on the cartridge's SELECT button restarts the app,
@@ -237,8 +243,8 @@ fire.
 
 The app is built on the
 [SidecarTridge microfirmware template](https://docs.sidecartridge.com/sidecartridge-multidevice/programming/).
-`make release` builds the release (`dist/`), `make deploy` a release build
-with the development UUID for a Booster in development mode.
+`make build` leaves the firmware in `dist/`, `make upload IP=<address>` also
+sends it to the cartridge over Wi-Fi.
 `tools/host/build.sh` builds the same emulator core for a Linux PC
 (`tools/host/build/cpctest`), to run a ROM, typed text and a disc image
 without the hardware; `tools/host/mkdsk.py` makes a test disc.
@@ -250,7 +256,7 @@ emulator's design and what was measured on the hardware.
 ## Credits and licence
 
 The CPC emulation is [Caprice32](https://github.com/ColinPitrat/caprice32)
-by Ulrich Doewich, in the RP2040 version of
+by Ulrich Doewich, in the version of
 [frank-cpc](https://github.com/rh1tech/frank-cpc). It is included
 unchanged as a submodule; the app replaces its CRTC with a line-based one
 of its own, and gives its disc controller one track at a time (a change
