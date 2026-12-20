@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.1 (2026-12-20)
+
+- **Fixed: the picture rolled in The Living Daylights**, and possibly in other
+  games that split the screen.
+
 ## v0.2.0 (2026-12-20)
 
 - **Discs can be written.** `SAVE` in BASIC, saved games, high scores and
