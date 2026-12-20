@@ -55,6 +55,11 @@ void cpchost_stop(void);
 // Returns once core 1 has stopped; meanwhile it serves the disc drive.
 void cpchost_setPaused(bool paused);
 
+// Core 0: run the CPC at twice its speed (music and games too), or not. The
+// ST then gets every second frame.
+void cpchost_setTurbo(bool on);
+bool cpchost_isTurbo(void);
+
 // Core 0: reset the CPC before its next frame, then type type on its
 // keyboard ("" or NULL: nothing; see cpcautotype.h).
 void cpchost_reset(const char *type);

@@ -41,6 +41,7 @@ static volatile uint32_t crtcWindowUs = 0;
 static volatile bool pauseRequested = false;
 static volatile bool pausedNow = false;  // core 1's answer
 static volatile bool resetRequested = false;
+static volatile bool turbo = false;
 static char resetType[CPCAUTOTYPE_MAX + 1];  // typed after the reset
 
 // Core 1's SysTick counts down from 2^24 - 1 at the system clock; the
@@ -63,7 +64,8 @@ static void __no_inline_not_in_flash_func(waitWhilePaused)(void) {
   pausedNow = false;
 }
 
-// Measure the frame just emulated, then wait until its 19,968 us are up.
+// Measure the frame just emulated, then wait until its 19,968 us are up (in
+// turbo half of them).
 // A core that falls more than a frame behind starts afresh instead of
 // racing to catch up.
 static void endFrame(uint32_t frameStartUs, uint32_t *nextFrameUs,
@@ -85,7 +87,7 @@ static void endFrame(uint32_t frameStartUs, uint32_t *nextFrameUs,
     crtcWindowUs = crtcCycles / (clock_get_hz(clk_sys) / 1000000u);
     crtcCycles = 0;
   }
-  *nextFrameUs += CPCHOST_FRAME_US;
+  *nextFrameUs += turbo ? CPCHOST_FRAME_US / 2 : CPCHOST_FRAME_US;
   if ((int32_t)(*nextFrameUs - now) < -(int32_t)CPCHOST_FRAME_US) {
     *nextFrameUs = now;
   }
@@ -118,6 +120,13 @@ static void core1Main(void) {
     }
     uint8_t matrix[CPCKEYMAP_LINES];
     if (cpcautotype_frame(matrix)) cpcmachine_setKeys(matrix);
+    // In turbo every second frame is not shown: the ST has 50 a second, and
+    // core 0 converts no more than usual.
+    if (turbo && (frameCount & 1u)) {
+      cpcvideo_setHooks(NULL, NULL);
+    } else {
+      cpcvideo_setHooks(cpcscreen_postLine, cpcscreen_postFrameEnd);
+    }
     uint32_t frameStartUs = time_us_32();
     cpcmachine_frame();
     cpcsound_frame();
@@ -131,7 +140,6 @@ bool cpchost_start(bool prefer6128) {
   if (!cpcroms_load(cpcmachine_ram(), CPCMACHINE_RAM_SIZE)) return false;
   if (!cpcroms_get(prefer6128, &roms)) (void)cpcroms_get(!prefer6128, &roms);
   cpcscreen_init();
-  cpcvideo_setHooks(cpcscreen_postLine, cpcscreen_postFrameEnd);
   multicore_launch_core1(core1Main);
   cpcscreen_startConverter();
   return true;
@@ -159,6 +167,10 @@ void cpchost_setPaused(bool paused) {
   while (multicore_fifo_rvalid()) tight_loop_contents();
   if (pausedNow) cpcsound_silence();
 }
+
+void cpchost_setTurbo(bool on) { turbo = on; }
+
+bool cpchost_isTurbo(void) { return turbo; }
 
 static bool setModel(bool is6128) {
   if (is6128 == cpcmachine_is6128()) return true;

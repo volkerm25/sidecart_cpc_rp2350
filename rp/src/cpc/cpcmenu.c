@@ -42,6 +42,7 @@
 #define SC_RETURN 0x1C
 #define SC_SPACE 0x39
 #define SC_M 0x32
+#define SC_T 0x14
 #define SC_F7 0x41  // save the state
 #define SC_F8 0x42  // load it
 #define SC_F10 0x44
@@ -148,7 +149,7 @@ static void speedLine(char *line, size_t size) {
   uint32_t busyPerFrame = st.busyWindowUs / CPCHOST_WINDOW_FRAMES;
   snprintf(line, size, "Speed: %lu.%lu fps, load %lu%% (%lu us)",
            (unsigned long)(fps10 / 10), (unsigned long)(fps10 % 10),
-           (unsigned long)(busyPerFrame * 100 / CPCHOST_FRAME_US),
+           (unsigned long)((uint64_t)st.busyWindowUs * 100 / st.lastWindowUs),
            (unsigned long)busyPerFrame);
 }
 
@@ -157,8 +158,9 @@ static void render(void) {
   const char *rows[ROWS];
   memset(text, 0, sizeof(text));
   const char *disc = cpcdisk_name();
-  snprintf(text[0], COLS + 1, "Amstrad CPC %s - files in " CPC_FOLDER,
-           cpcmachine_is6128() ? "6128" : "664");
+  snprintf(text[0], COLS + 1, "Amstrad CPC %s%s - files in " CPC_FOLDER,
+           cpcmachine_is6128() ? "6128" : "664",
+           cpchost_isTurbo() ? " turbo" : "");
   snprintf(text[1], COLS + 1, "Drive A: %.31s", disc ? disc : "empty");
   speedLine(text[2], COLS + 1);
   if (fileCount == 0) {
@@ -176,7 +178,7 @@ static void render(void) {
   }
   snprintf(text[22], COLS + 1, "%s", message);
   snprintf(text[23], COLS + 1, "RETURN run  SPACE insert  F10/Esc back");
-  snprintf(text[24], COLS + 1, "E eject  R reset  M model  Q to desktop");
+  snprintf(text[24], COLS + 1, "E eject R reset M model T turbo Q quit");
   for (int i = 0; i < ROWS; i++) rows[i] = text[i];
   int invertRow =
       (fileCount > 0) ? LIST_FIRST_ROW + (selected - pageStart) : -1;
@@ -377,6 +379,11 @@ static void handleKey(uint8_t scancode) {
       switchModel();
       if (!menuOpen) return;
       break;
+    case SC_T:
+      cpchost_setTurbo(!cpchost_isTurbo());
+      closeMenu();
+      showStatus(cpchost_isTurbo() ? "Turbo on: double speed" : "Turbo off");
+      return;
     case SC_Q:
       cpcinput_requestQuit();
       closeMenu();

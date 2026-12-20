@@ -138,12 +138,13 @@ Press **F**: the CPC starts on the ST with BASIC's `Ready`. Press
 | **E** | Empty drive A and take the ROMs out (which resets the CPC) |
 | **R** | Reset the CPC |
 | **M** | Change between CPC 6128 and CPC 664 (which resets the CPC) |
+| **T** | Turbo on or off: the CPC runs at twice its speed |
 | **Q** | Leave the CPC and return to the desktop |
 | **F10** or **Esc** | Close the menu |
 
 The CPC pauses, and is silent, while the menu is open. The line `Speed`
 shows how fast it ran in the last two seconds before that: the frames per
-second (50 is full speed) and how much of the time the emulation takes. **Return** types
+second (50 is full speed, 100 with the turbo) and how much of the time the emulation takes. **Return** types
 the command that starts the disc, as you would: `RUN"` with the program
 that the disc's directory suggests (`DISC` or `DISK` first, then a
 `.BAS` file, a BASIC program without an extension, a `.BIN` file), or
@@ -158,6 +159,10 @@ ROMs stay in until you start a disc, press **E** or restart the app.
 The app remembers the model you choose with **M**. Until you choose, it is
 the 6128 if its ROM is there. The 664 has 128 KB too, as with a memory
 expansion. **F8** changes to the model a game was saved on.
+
+The turbo shortens the waits in text adventures that load from the disc all
+the time. Music, games and the key repeat run twice as fast too. It stays on
+until you press **T** again or restart the app.
 
 ### Saving and loading a game
 
