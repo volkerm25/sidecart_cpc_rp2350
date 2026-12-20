@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.0 (2026-12-20)
+
+- **Discs can be written.** `SAVE` in BASIC, saved games, high scores and
+  formatting change the disc image on the SD card. Keep copies of discs you
+  care about; an image with the read-only file attribute stays
+  write-protected.
+- **New discs**: **N** in the F10 menu makes an empty disc and inserts it.
+- The build documentation and the tools in `tools/dev` are for the Pico 2 W.
+
 ## v0.1.0 (2026-12-20)
 
 The first version for the Raspberry Pi Pico 2 W (RP2350). It starts from
