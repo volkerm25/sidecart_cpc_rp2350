@@ -28,6 +28,7 @@
 #include "devhooks.h"     // Debug-only SWD mailbox; include in this file only
 #include "display.h"
 #include "ff.h"
+#include "fwupdate.h"
 #include "gconfig.h"
 #include "hardware/clocks.h"
 #include "memfunc.h"
@@ -39,6 +40,7 @@
 #include "select.h"
 #include "target_firmware.h"  // Include the target firmware binary
 #include "term.h"
+#include "wififile.h"
 
 #define SLEEP_LOOP_MS 100
 
@@ -95,8 +97,15 @@ static bool keepActive = true;
 static bool menuScreenActive = false;
 static absolute_time_t menuRefreshTime;
 
-// Polling tick used as the network poll callback so command handling stays
-// alive during multi-second WiFi operations.
+// Wi-Fi, for firmware updates only: on while the setup menu is in use, off
+// from [F]irmware on, so that it never competes with the CPC.
+#define WIFI_POLL_MS 10
+#define WIFI_STATUS_S 2
+#define WIFI_RETRY_MS 30000
+static bool wifiOn = false;
+static absolute_time_t wifiRetryAt;
+static const char *wifiFileError = NULL;
+
 #if defined(_DEBUG) && (_DEBUG != 0)
 // Heap held on request by `swd.py app heap_hold`, to test running out of it.
 typedef struct DevhooksHeldBlock {
@@ -146,10 +155,14 @@ static void emul_serviceFor(uint32_t ms) {
   }
 }
 
-static void __not_in_flash_func(emul_pollTick)(void) {
-  chandler_loop();
-  term_loop();
-  select_poll();
+static void emul_networkStart(void) {
+  SettingsConfigEntry *ssid =
+      settings_find_entry(gconfig_getContext(), PARAM_WIFI_SSID);
+  if (ssid == NULL || ssid->value[0] == '\0') return;
+  if (network_wifiInit(WIFI_MODE_STA) != 0) return;
+  (void)network_wifiStaConnectStart();
+  wifiRetryAt = make_timeout_time_ms(WIFI_RETRY_MS);
+  wifiOn = true;
 }
 
 #define MENU_REFRESH_TIME_MS 1000
@@ -220,6 +233,7 @@ static void menu(void) {
   // scrolls moves the SSID, SELECT and SD card lines away from the rows
   // term_refreshMenuLiveInfo rewrites. A line of all 40 columns takes two
   // rows (the cursor wraps, then the newline).
+  if (wifiFileError != NULL) term_printString(wifiFileError);
   term_printString("\n");
   term_printString("[S]ettings | [F]irmware | [C]PC status\n");
   term_printString("[E]xit desktop\n");
@@ -328,6 +342,10 @@ void cmdFirmware(const char *arg) {
     return;
   }
   menuScreenActive = false;
+  if (wifiOn) {
+    wifiOn = false;
+    network_wifiLeave();
+  }
   term_printString("Launching user firmware on the Atari ST...\n");
   // Write CMD_START into the cartridge sentinel slot. The m68k's
   // check_commands macro polls the slot every vsync; on CMD_START it
@@ -387,6 +405,80 @@ void cmdPutString(const char *arg) {
 }
 
 // This section contains the functions that are called from the main loop
+
+static void redrawMenu(void) {
+  char *input = term_getInputBuffer();
+  if (!menuScreenActive || (input != NULL && input[0] != '\0')) return;
+  menu();
+  display_refresh();
+}
+
+// Serve the Wi-Fi, connect again when it is gone, and show in the menu how it
+// goes.
+static void emul_networkPoll(void) {
+  static absolute_time_t nextPoll;
+  static absolute_time_t nextStatus;
+  static wifi_sta_conn_status_t shown = DISCONNECTED;
+  if (!wifiOn) return;
+  if (absolute_time_diff_us(nextPoll, get_absolute_time()) < 0) return;
+  network_safePoll();
+  nextPoll = make_timeout_time_ms(WIFI_POLL_MS);
+
+  wifi_sta_conn_status_t status =
+      network_wifiConnStatus(&nextStatus, WIFI_STATUS_S);
+  if (status != shown) {
+    shown = status;
+    wifiRetryAt = make_timeout_time_ms(WIFI_RETRY_MS);
+    if (status == CONNECTED_WIFI_IP) fwupdate_listen();
+    redrawMenu();
+  }
+  if (status != CONNECTED_WIFI_IP && menuScreenActive &&
+      absolute_time_diff_us(wifiRetryAt, get_absolute_time()) >= 0) {
+    (void)network_wifiStaConnectStart();
+    wifiRetryAt = make_timeout_time_ms(WIFI_RETRY_MS);
+  }
+}
+
+#define UPDATE_MESSAGE_MS 1000
+
+// Show the message, and let the network send the PC its last answer.
+static void showUpdateMessage(const char *message) {
+  term_printString(message);
+  display_refresh();
+  absolute_time_t until = make_timeout_time_ms(UPDATE_MESSAGE_MS);
+  while (absolute_time_diff_us(get_absolute_time(), until) > 0) {
+    chandler_loop();
+    network_safePoll();
+  }
+}
+
+// A new firmware from the PC (tools/upload.py).
+static void emul_updatePoll(void) {
+  static bool updating = false;
+  char line[TERM_SCREEN_SIZE_X + 2];
+  switch (fwupdate_poll(menuScreenActive || updating)) {
+    case FWUPDATE_STARTED:
+      updating = true;
+      menuScreenActive = false;
+      cpchost_stop();  // it writes flash: core 1 must not run from flash
+      showTitle();
+      term_printString("\nReceiving a new firmware...\n");
+      display_refresh();
+      break;
+    case FWUPDATE_READY:
+      showUpdateMessage("Installing it. Do not switch off.\n");
+      fwupdate_install();
+      break;
+    case FWUPDATE_FAILED:
+      snprintf(line, sizeof(line), "Failed: %s\n", fwupdate_error());
+      showUpdateMessage(line);
+      showUpdateMessage("Nothing was changed. Restarting.\n");
+      fwupdate_restart();
+      break;
+    default:
+      break;
+  }
+}
 
 static bool getKeepActive() { return keepActive; }
 
@@ -624,61 +716,10 @@ void emul_start() {
 
   // 6. Init the network, if needed
   // It's always a good idea to wait for the network to be ready
-  // Get the WiFi mode from the settings
-  // If you are developing code that does not use the network, you can
-  // comment this section
-  // It's important to note that the network parameters are taken from the
-  // global configuration of the Booster app. The network parameters are
-  // ready only for the microfirmware apps.
-  SettingsConfigEntry *wifiMode =
-      settings_find_entry(gconfig_getContext(), PARAM_WIFI_MODE);
-  wifi_mode_t wifiModeValue = WIFI_MODE_STA;
-#if defined(CPC_NO_WIFI) && (CPC_NO_WIFI != 0)
-  // The CPC emulator leaves Wi-Fi off: no RAM for lwIP's buffers, and no
-  // network traffic competing with the emulator for the flash cache.
-  wifiMode = NULL;
-#endif
-  if (wifiMode == NULL) {
-    DPRINTF("No WiFi mode found in the settings. No initializing.\n");
-  } else {
-    wifiModeValue = (wifi_mode_t)atoi(wifiMode->value);
-    if (wifiModeValue != WIFI_MODE_AP) {
-      DPRINTF("WiFi mode is STA\n");
-      wifiModeValue = WIFI_MODE_STA;
-      int err = network_wifiInit(wifiModeValue);
-      if (err != 0) {
-        DPRINTF("Error initializing the network: %i. No initializing.\n", err);
-      } else {
-        // Drain commands and run the terminal loop during WiFi polling so
-        // commands sent during the (potentially multi-second) connect don't
-        // pile up in the ROM3 ring.
-        network_setPollingCallback(emul_pollTick);
-        // Connect to the WiFi network
-        int maxAttempts = 3;  // or any other number defined elsewhere
-        int attempt = 0;
-        err = NETWORK_WIFI_STA_CONN_ERR_TIMEOUT;
-
-        while ((attempt < maxAttempts) &&
-               (err == NETWORK_WIFI_STA_CONN_ERR_TIMEOUT)) {
-          err = network_wifiStaConnect();
-          attempt++;
-
-          if ((err > 0) && (err < NETWORK_WIFI_STA_CONN_ERR_TIMEOUT)) {
-            DPRINTF("Error connecting to the WiFi network: %i\n", err);
-          }
-        }
-
-        if (err == NETWORK_WIFI_STA_CONN_ERR_TIMEOUT) {
-          DPRINTF("Timeout connecting to the WiFi network after %d attempts\n",
-                  maxAttempts);
-          // Optionally, return an error code here.
-        }
-        network_setPollingCallback(NULL);
-      }
-    } else {
-      DPRINTF("WiFi mode is AP. No initializing.\n");
-    }
-  }
+  // The network's name and password come from the SD card (wififile.h) and
+  // stay in the global settings. Connecting goes on in the main loop.
+  wifiFileError = wififile_load();
+  emul_networkStart();
 
   // Start the CPC core on core 1, if the SD card or the flash has its
   // ROMs. Before the menu, which shows what the ROM loader found (and
@@ -706,7 +747,12 @@ void emul_start() {
   devhooks_setAppHandler(emul_devhooksApp);
 
   DPRINTF("Start the app loop here\n");
-  absolute_time_t nextNetworkPoll = get_absolute_time();
+  if (fwupdate_consumeRestarted()) {
+    // After an update the ST still shows the old firmware's menu: reset it.
+    SEND_COMMAND_TO_DISPLAY(DISPLAY_COMMAND_RESET);
+    emul_serviceFor(SENTINEL_HOLD_MS);
+    SEND_COMMAND_TO_DISPLAY(DISPLAY_COMMAND_NOP);
+  }
   while (getKeepActive()) {
     devhooks_poll();
     devdownload_poll();
@@ -736,16 +782,8 @@ void emul_start() {
         display_refresh();
       }
     }
-#if PICO_CYW43_ARCH_POLL
-    // Wi-Fi every 10 ms, which is plenty for lwIP's timers and leaves the
-    // loop to the command ring. Polling on every pass also works: a HardFault
-    // inside cyw43_arch_poll() once blamed on it was the debug probe's tooling
-    // writing into this firmware's RAM (fixed in tools/dev/swd.py).
-    if (absolute_time_diff_us(nextNetworkPoll, get_absolute_time()) >= 0) {
-      network_safePoll();
-      nextNetworkPoll = make_timeout_time_ms(10);
-    }
-#endif
+    emul_networkPoll();
+    emul_updatePoll();
 
     // Run the terminal foreground (consume the published command, render
     // output, etc.).

@@ -132,6 +132,7 @@ target_sources(${PROJECT_NAME} PRIVATE
         display_term.c
         download.c
         emul.c
+        fwupdate.c
         gconfig.c
         httpc/httpc.c
         hw_config.c
@@ -142,6 +143,7 @@ target_sources(${PROJECT_NAME} PRIVATE
         select.c
         term.c
         tprotocol.c
+        wififile.c
         md5/md5.c
         settings/settings.c)
 
@@ -216,8 +218,6 @@ target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/cpc
 set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/cpc/cpcscreen.c
     PROPERTIES COMPILE_OPTIONS "-O2")
 add_compile_definitions(LSB_FIRST=1)
-# The emulator runs without Wi-Fi (see lwipopts.h and emul.c).
-add_compile_definitions(CPC_NO_WIFI=1)
 # CPC_ROMS_IN_RAM=1 in the environment of build.sh serves the lower ROM
 # from RAM instead of flash (16 KB, see cpc/cpcroms.c).
 if(DEFINED ENV{CPC_ROMS_IN_RAM} AND "$ENV{CPC_ROMS_IN_RAM}" STREQUAL "1")
@@ -406,8 +406,7 @@ add_definitions(-DPICO_FLASH_ASSUME_CORE0_SAFE=1)
 # with the setup menu: 1,696 bytes at the deepest. PICO_HEAP_SIZE is the heap
 # the link guarantees: a build whose static data leaves less fails to link.
 # Measured: 13.1 KB of heap at the peak after boot and the menu commands.
-# The CPC emulator needs the RAM: 20 KB, still half as much again as the
-# measured peak (Wi-Fi stays off).
+# 20 KB is half as much again as the measured peak.
 set(CPC_HEAP_SIZE 0x4E00)
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     PICO_STACK_SIZE=0x1000

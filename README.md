@@ -59,6 +59,29 @@ To install it from the Booster:
 At its first start the app copies the ROMs to the cartridge's flash. After
 that the CPC runs even without them on the card.
 
+## Updates over Wi-Fi
+
+On the Pico 2 W a new version can come from a PC in the same network, with
+the cartridge left in the ST:
+
+1. Once: put a text file `/cpc/wifi.txt` on the SD card and start the app.
+
+   ```
+   ssid=My network
+   password=secret
+   ```
+
+   The app keeps both in its flash, so you can delete the file then. The
+   Pico 2 W uses 2.4 GHz networks only.
+2. The setup menu shows the address in the line `IP`.
+3. On the PC: `make upload IP=<address>` builds the firmware and sends it;
+   `tools/upload.py <address> <file.uf2>` sends a finished one. The app
+   checks it, installs it and resets the ST. Do not switch off meanwhile: if
+   the power fails just then, install the UF2 over USB (BOOTSEL).
+
+The app takes updates only while the setup menu is shown, but then from
+anyone in the network. From **F** on, Wi-Fi is off.
+
 ## The SD card
 
 ```
@@ -70,6 +93,7 @@ that the CPC runs even without them on the card.
 /cpc/roms/cpc664.rom
 /cpc/roms/amsdos.rom
 /cpc/states/            saved games (F7), made by the app
+/cpc/wifi.txt           your Wi-Fi, for updates (see above)
 ```
 
 **Discs:** DSK images, standard and extended (EDSK), in drive A. They are

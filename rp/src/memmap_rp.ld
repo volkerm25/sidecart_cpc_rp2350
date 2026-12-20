@@ -23,7 +23,8 @@
 
 MEMORY
 {
-    /* The Pico 2 W has 4 MB of flash; this firmware uses the first 2 MB. */
+    /* The Pico 2 W has 4 MB of flash; this firmware uses the first 2 MB.
+       The third takes a new one that arrives over Wi-Fi (fwupdate.c). */
     FLASH(rx) : ORIGIN = 0x10000000, LENGTH = 1024k
     ROM_TEMP(rw) : ORIGIN = 0x10100000, LENGTH = 128k /* Store the 128KB ROM loaded here */
     /* The CPC's ROMs (cpc/cpcroms.c), copied from the SD card: OS and BASIC
@@ -40,6 +41,8 @@ MEMORY
     CONFIG_FLASH(rwx): ORIGIN = 0x101E0000, LENGTH = 4K /* The app's settings */
     GLOBAL_CONFIG_FLASH(r): ORIGIN = 0x101FF000, LENGTH = 4K /* The global settings */
 
+    FWUPDATE_FLASH(r): ORIGIN = 0x10200000, LENGTH = 1024K
+
     RAM(rwx) : ORIGIN =  0x20000000, LENGTH = 448k
     /* The cartridge window the ST reads. Must be aligned to 64 KB: the PIO
        gets the upper 16 bits of its address (romemul.c). RAM is striped over
@@ -52,6 +55,8 @@ MEMORY
 
 __cpcroms_flash_start = ORIGIN(CPCROMS_FLASH);
 __cpcplug_flash_start = ORIGIN(CPCPLUG_FLASH);
+__fwupdate_flash_start = ORIGIN(FWUPDATE_FLASH);
+__fwupdate_flash_end = ORIGIN(FWUPDATE_FLASH) + LENGTH(FWUPDATE_FLASH);
 
 ENTRY(_entry_point)
 

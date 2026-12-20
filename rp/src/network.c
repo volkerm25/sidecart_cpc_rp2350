@@ -670,7 +670,7 @@ static void srv_txt(struct mdns_service *service, void *txt_userdata) {
 }
 #endif
 
-wifi_sta_conn_process_status_t network_wifiStaConnect() {
+wifi_sta_conn_process_status_t network_wifiStaConnectStart() {
   if (!cyw43Initialized) {
     DPRINTF("WiFi not initialized. Cancelling connection\n");
     return NETWORK_WIFI_STA_CONN_ERR_NOT_INITIALIZED;
@@ -889,6 +889,13 @@ wifi_sta_conn_process_status_t network_wifiStaConnect() {
     return NETWORK_WIFI_STA_CONN_ERR_CONNECTION_FAILED;
   }
 
+  return NETWORK_WIFI_STA_CONN_OK;
+}
+
+wifi_sta_conn_process_status_t network_wifiStaConnect() {
+  wifi_sta_conn_process_status_t started = network_wifiStaConnectStart();
+  if (started != NETWORK_WIFI_STA_CONN_OK) return started;
+
   // Enter a loop until the device has a WiFi connection with an IP address. Or
   // timesout.
   wifi_sta_conn_status_t prevStatus = DISCONNECTED;
@@ -1029,6 +1036,12 @@ wifi_sta_conn_status_t network_wifiConnStatus(
 ip_addr_t network_getCurrentIp() { return currentIp; }
 
 wifi_network_info_t network_getCurrentNetworkInfo() { return wifiNetworkInfo; }
+
+void network_wifiLeave(void) {
+  if (!cyw43Initialized) return;
+  cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+  network_resetConnectionState();
+}
 
 const char *network_getMcuArchStr() {
 #if PICO_RP2350

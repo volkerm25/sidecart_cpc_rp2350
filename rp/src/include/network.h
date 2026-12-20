@@ -180,6 +180,17 @@ bool network_getStaticConfigRejected(const char** reason);
 wifi_sta_conn_process_status_t network_wifiStaConnect();
 
 /**
+ * @brief The first part of network_wifiStaConnect: starts connecting and does
+ * not wait for it. network_wifiConnStatus tells how it goes.
+ */
+wifi_sta_conn_process_status_t network_wifiStaConnectStart();
+
+/**
+ * @brief Leave the network. The chip stays on (it has the LED).
+ */
+void network_wifiLeave(void);
+
+/**
  * @brief Obtains the current WiFi connection status.
  *
  * Returns a detailed status that includes timing information and connection

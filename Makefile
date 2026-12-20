@@ -39,3 +39,12 @@ release-build:
 .PHONY: build
 build:
 	PICO_TOOLCHAIN_PATH=$(PICO_TOOLCHAIN_PATH) ./build.sh pico2_w $(BUILD_TYPE) $(APP_UUID)
+
+## Send the firmware to the Pico 2 W over Wi-Fi: make upload IP=192.168.1.50
+## builds it first, make send IP=... sends what dist/ holds. The ST must show
+## the setup menu, which shows the address.
+.PHONY: upload send
+upload: build send
+send:
+	@test -n "$(IP)" || { echo "Usage: make upload IP=<address>"; exit 1; }
+	python3 tools/upload.py $(IP) dist/$(APP_UUID)-$(VERSION).uf2
