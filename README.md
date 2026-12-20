@@ -160,6 +160,9 @@ The app remembers the model you choose with **M**. Until you choose, it is
 the 6128 if its ROM is there. The 664 has 128 KB too, as with a memory
 expansion. **F8** changes to the model a game was saved on.
 
+The green LED on the Pico is on while the app runs and flickers while the CPC
+reads its disc.
+
 The turbo shortens the waits in text adventures that load from the disc all
 the time. Music, games and the key repeat run twice as fast too. It stays on
 until you press **T** again or restart the app.

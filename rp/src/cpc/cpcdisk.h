@@ -24,6 +24,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 #include "disk.h"
@@ -56,6 +57,10 @@ bool cpcdisk_autorun(char *line, size_t size);
 // Core 0: serve core 1's request for a track, if there is one. Call from
 // every loop that may run while core 1 does.
 void cpcdisk_poll(void);
+
+// Counts the FDC's commands that read the disc in drive A, whether the track
+// was in the cache or not.
+uint32_t cpcdisk_accesses(void);
 
 #ifdef __cplusplus
 }

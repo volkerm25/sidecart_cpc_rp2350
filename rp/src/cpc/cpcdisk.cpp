@@ -156,12 +156,17 @@ static void loadTrack(int index) {
   cacheTrack.size = got - TRACK_HEADER_SIZE;
 }
 
+static volatile uint32_t accesses;  // written by core 1 only
+
+uint32_t cpcdisk_accesses(void) { return accesses; }
+
 t_track *cpcdisk_track(t_drive *drive, unsigned track, unsigned side) {
   if (drive != driveA_p || track >= DSK_TRACKMAX) {
     cachedIndex = -1;
     cacheTrack.sectors = 0;
     return &cacheTrack;
   }
+  accesses = accesses + 1;
   int index = (int)(track * 2 + (side & 1u));
   if (index == cachedIndex) return &cacheTrack;
 #ifdef CPC_HOST_TEST

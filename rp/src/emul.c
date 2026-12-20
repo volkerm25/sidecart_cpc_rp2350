@@ -155,6 +155,33 @@ static void emul_serviceFor(uint32_t ms) {
   }
 }
 
+#define DISK_LED_ACTIVE_MS 100  // flicker this long after an access
+#define DISK_LED_TOGGLE_MS 50
+
+// The LED is on while the app runs and flickers while the CPC reads its disc.
+static void emul_diskLedPoll(void) {
+  static uint32_t seen;
+  static absolute_time_t activeUntil;
+  static absolute_time_t toggleAt;
+  static bool dark;
+  uint32_t accesses = cpcdisk_accesses();
+  absolute_time_t now = get_absolute_time();
+  if (accesses != seen) {
+    seen = accesses;
+    activeUntil = delayed_by_ms(now, DISK_LED_ACTIVE_MS);
+  }
+  bool active = absolute_time_diff_us(now, activeUntil) > 0;
+  if (!active && !dark) return;
+  if (active && absolute_time_diff_us(now, toggleAt) > 0) return;
+  dark = active && !dark;
+  if (dark) {
+    blink_off();
+  } else {
+    blink_on();
+  }
+  toggleAt = delayed_by_ms(now, DISK_LED_TOGGLE_MS);
+}
+
 static void emul_networkStart(void) {
   SettingsConfigEntry *ssid =
       settings_find_entry(gconfig_getContext(), PARAM_WIFI_SSID);
@@ -762,6 +789,7 @@ void emul_start() {
     chandler_loop();
     // The CPC's disc drive (core 1 waits for its tracks) and file menu.
     cpcdisk_poll();
+    emul_diskLedPoll();
     cpcinput_poll();
     cpcmenu_poll();
     if (chandler_consumeStBoot()) {
