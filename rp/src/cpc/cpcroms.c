@@ -4,8 +4,8 @@
  * cpcroms.h).
  * License: GPL v3
  *
- * Flash layout (CPCROMS_FLASH, 52 KB): the OS (lower ROM) at 0, BASIC at
- * 16 KB, AMSDOS at 32 KB, then a descriptor sector. The descriptor is
+ * Flash layout (CPCROMS_FLASH, 84 KB): OS (lower ROM) and BASIC of the 664,
+ * the same of the 6128, AMSDOS, then a descriptor sector. The descriptor is
  * written last, so ROMs whose write did not finish are never used.
  */
 
@@ -24,21 +24,26 @@ extern uint8_t __cpcroms_flash_start[];
 extern uint8_t __cpcplug_flash_start[];
 
 #define ROM_SIZE 0x4000u
-#define OS_OFFSET 0x0000u
-#define BASIC_OFFSET 0x4000u
-#define AMSDOS_OFFSET 0x8000u
-#define ROMS_SIZE (3 * ROM_SIZE)
+#define SYSTEM_SIZE (2 * ROM_SIZE)  // OS and BASIC
+#define SYSTEM_664 0u               // the first system in the flash
+#define SYSTEM_6128 1u
+#define SYSTEMS 2u
+#define AMSDOS_OFFSET (SYSTEMS * SYSTEM_SIZE)
+#define ROMS_SIZE (AMSDOS_OFFSET + ROM_SIZE)
 #define AREA_SIZE (ROMS_SIZE + FLASH_SECTOR_SIZE)
-#define DESCRIPTOR_MAGIC 0x31524350u  // "PCR1"
+#define DESCRIPTOR_MAGIC 0x32524350u  // "PCR2"
 
 typedef struct {
   uint32_t magic;
-  uint32_t hasAmsdos;  // 1 if AMSDOS is at AMSDOS_OFFSET
+  uint32_t hasSystem[SYSTEMS];  // 1 if it is in the flash
+  uint32_t hasAmsdos;           // 1 if AMSDOS is at AMSDOS_OFFSET
 } Descriptor;
 
 #define DESCRIPTOR ((const Descriptor *)(__cpcroms_flash_start + ROMS_SIZE))
 
-static const char *const systemNames[] = {"cpc664.rom", "664.rom"};
+#define SYSTEM_NAMES 2
+static const char *const systemNames[SYSTEMS][SYSTEM_NAMES] = {
+    {"cpc664.rom", "664.rom"}, {"cpc6128.rom", "6128.rom"}};
 static const char *const amsdosNames[] = {"amsdos.rom", "amsdos_0.5.rom"};
 #define NAMES(list) (sizeof(list) / sizeof(list[0]))
 
@@ -86,46 +91,67 @@ static void writeFlash(const uint8_t *roms, const Descriptor *descriptor) {
   restore_interrupts(irq);
 }
 
-static void provide(CpcMachineRoms *roms, const Descriptor *descriptor) {
-  const uint8_t *base = __cpcroms_flash_start;
-  roms->os = base + OS_OFFSET;
-#if defined(CPC_ROMS_IN_RAM) && (CPC_ROMS_IN_RAM != 0)
-  memcpy(osInRam, base + OS_OFFSET, ROM_SIZE);
-  roms->os = osInRam;
-#endif
-  roms->basic = base + BASIC_OFFSET;
-  roms->amsdos = descriptor->hasAmsdos ? base + AMSDOS_OFFSET : NULL;
-  snprintf(statusText, sizeof(statusText), "664%s",
-           roms->amsdos != NULL ? ", AMSDOS" : "");
+static void showFound(const Descriptor *descriptor) {
+  snprintf(statusText, sizeof(statusText), "%s%s%s%s",
+           descriptor->hasSystem[SYSTEM_6128] ? "6128" : "",
+           descriptor->hasSystem[SYSTEM_6128] &&
+                   descriptor->hasSystem[SYSTEM_664]
+               ? ", "
+               : "",
+           descriptor->hasSystem[SYSTEM_664] ? "664" : "",
+           descriptor->hasAmsdos ? ", AMSDOS" : "");
 }
 
-bool cpcroms_load(uint8_t *scratch, size_t scratchSize, CpcMachineRoms *roms) {
+bool cpcroms_get(bool is6128, CpcMachineRoms *roms) {
+  unsigned system = is6128 ? SYSTEM_6128 : SYSTEM_664;
+  if (!descriptorValid() || !DESCRIPTOR->hasSystem[system]) return false;
+  const uint8_t *base = __cpcroms_flash_start;
+  roms->is6128 = is6128;
+  roms->os = base + system * SYSTEM_SIZE;
+  roms->basic = roms->os + ROM_SIZE;
+#if defined(CPC_ROMS_IN_RAM) && (CPC_ROMS_IN_RAM != 0)
+  memcpy(osInRam, roms->os, ROM_SIZE);
+  roms->os = osInRam;
+#endif
+  roms->amsdos = DESCRIPTOR->hasAmsdos ? base + AMSDOS_OFFSET : NULL;
+  return true;
+}
+
+bool cpcroms_load(uint8_t *scratch, size_t scratchSize) {
   if (scratchSize < ROMS_SIZE) {
     snprintf(statusText, sizeof(statusText), "no buffer");
     return false;
   }
   memset(scratch, 0xFF, ROMS_SIZE);
-  Descriptor descriptor = {DESCRIPTOR_MAGIC, 0};
+  Descriptor descriptor = {DESCRIPTOR_MAGIC, {0, 0}, 0};
   FIL file;
   const char *name = NULL;
   uint32_t size = 0;
-  if (!openFirst(systemNames, NAMES(systemNames), &file, &name, &size)) {
-    // None on the card: the copy in flash, if there is one.
-    if (!descriptorValid()) {
-      snprintf(statusText, sizeof(statusText), "no cpc664.rom in /cpc/roms");
+  for (unsigned system = 0; system < SYSTEMS; system++) {
+    if (!openFirst(systemNames[system], SYSTEM_NAMES, &file, &name, &size)) {
+      continue;
+    }
+    bool ok = size == SYSTEM_SIZE &&
+              readAll(&file, scratch + system * SYSTEM_SIZE, SYSTEM_SIZE);
+    f_close(&file);
+    if (!ok) {
+      snprintf(statusText, sizeof(statusText), "bad %.24s", name);
       return false;
     }
-    provide(roms, DESCRIPTOR);
+    descriptor.hasSystem[system] = 1;
+  }
+  if (!descriptor.hasSystem[SYSTEM_664] && !descriptor.hasSystem[SYSTEM_6128]) {
+    // None on the card: the copy in flash, if there is one.
+    if (!descriptorValid()) {
+      snprintf(statusText, sizeof(statusText), "no cpc6128.rom or cpc664.rom");
+      return false;
+    }
+    showFound(DESCRIPTOR);
     return true;
   }
-  bool ok = size == 2 * ROM_SIZE && readAll(&file, scratch, 2 * ROM_SIZE);
-  f_close(&file);
-  if (!ok) {
-    snprintf(statusText, sizeof(statusText), "bad %.24s", name);
-    return false;
-  }
   if (openFirst(amsdosNames, NAMES(amsdosNames), &file, &name, &size)) {
-    ok = size == ROM_SIZE && readAll(&file, scratch + AMSDOS_OFFSET, ROM_SIZE);
+    bool ok =
+        size == ROM_SIZE && readAll(&file, scratch + AMSDOS_OFFSET, ROM_SIZE);
     f_close(&file);
     if (!ok) {
       snprintf(statusText, sizeof(statusText), "bad %.24s", name);
@@ -143,7 +169,7 @@ bool cpcroms_load(uint8_t *scratch, size_t scratchSize, CpcMachineRoms *roms) {
       return false;
     }
   }
-  provide(roms, DESCRIPTOR);
+  showFound(DESCRIPTOR);
   return true;
 }
 

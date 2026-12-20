@@ -1,13 +1,14 @@
 /**
  * File: cpcmachine.cpp
- * Description: The CPC 664 around the Caprice32 core (see cpcmachine.h).
+ * Description: The CPC around the Caprice32 core (see cpcmachine.h).
  * License: GPL v3
  *
  * frank-cpc's core keeps a shadow of the lower 64 KB of CPC RAM in SRAM
  * (ram_shadow, z80.cpp) and writes every byte both there and to the RAM
  * proper, which frank-cpc has in PSRAM. Here the RAM proper is the shadow
- * itself: pbRAM points at ram_shadow, so both writes land in one place and
- * the CPC's 64 KB cost 64 KB.
+ * itself: pbRAM points at ram_shadow, so both writes land in one place. The
+ * build makes ram_shadow 128 KB (patch_z80.cmake), so a 6128's second 64 KB
+ * lie right behind the first, where the core's banking expects them.
  *
  * The disc drives are cpcdisk.cpp's (one track in RAM). Not wired up:
  * tape, cartridges, the Multiface II and the Dandanator. Their hooks are
@@ -20,7 +21,6 @@
 
 #include "cap32.h"
 #include "cpccrtc.h"
-#include "cpcpages.h"
 #include "disk.h"
 #include "z80.h"
 
@@ -29,7 +29,7 @@
 // ---------------------------------------------------------------------------
 
 extern t_z80regs z80;
-extern byte ram_shadow[];  // z80.cpp: 64 KB, the CPC's RAM here
+extern byte ram_shadow[];  // z80.cpp: 128 KB, the CPC's RAM here
 
 t_CPC CPC;
 t_CRTC CRTC;
@@ -112,86 +112,24 @@ int tape_try_fastload(void) { return 0; }
 }  // extern "C"
 
 // ---------------------------------------------------------------------------
-// A 6128's second 64 KB
-// ---------------------------------------------------------------------------
-
-// Four pages of 16 KB, which the Gate Array's RAM configurations 4 to 7
-// (OUT &7Fxx,&C4 to &C7) put at &4000-&7FFF. The RP2040 has room for one:
-// the page last used is in RAM, the others are in a file on the SD card
-// (cpcpages.c). A program that keeps to one page for a while runs at full
-// speed; each change to another page costs the time to write and read
-// 16 KB. The configurations 1 to 3 (CP/M Plus) do nothing, as on a 664.
-#define PAGE_BYTES 16384
-#define PAGE_NONE -1
-static uint32_t pageData[PAGE_BYTES / 4];
-static int8_t pageInRam = PAGE_NONE;  // 0-3: the one in pageData
-static int8_t pageMapped = PAGE_NONE;  // 0-3: the one the Z80 sees
-static byte pagesStored;    // bit n: page n is in the file; else it is zero
-static uint32_t pageSum;    // of pageData when it was last like the file
-
-// Changes with any one word, which is what finding a change needs.
-static uint32_t sumPage(void) {
-  uint32_t sum = 0;
-  for (uint32_t word : pageData) sum = (sum ^ word) * 16777619u;
-  return sum;
-}
-
-// Have page in pageData. False if the card fails; the page there before
-// stays if it could not be written.
-static bool bringPage(int page, CpcPageMove move) {
-  if (page == pageInRam) return true;
-  if (pageInRam != PAGE_NONE && sumPage() != pageSum) {
-    if (!move(pageInRam, pageData, true)) return false;
-    pagesStored |= (byte)(1 << pageInRam);
-  }
-  pageInRam = PAGE_NONE;
-  if ((pagesStored & (1 << page)) != 0) {
-    if (!move(page, pageData, false)) return false;
-  } else {
-    std::memset(pageData, 0, sizeof(pageData));
-  }
-  pageInRam = (int8_t)page;
-  pageSum = sumPage();
-  return true;
-}
-
-// Over the plain RAM that the core has just mapped, if one is selected.
-static void mapPage(void) {
-  if (pageMapped == PAGE_NONE) return;
-  membank_read[1] = reinterpret_cast<byte *>(pageData);
-  membank_write[1] = reinterpret_cast<byte *>(pageData);
-  z80_invalidate_read_cache();
-}
-
-static void resetPages(void) {
-  std::memset(pageData, 0, sizeof(pageData));
-  pageInRam = PAGE_NONE;
-  pageMapped = PAGE_NONE;
-  pagesStored = 0;
-}
-
-// Every OUT of the Z80 (--wrap in the link). The core, set to 64 KB, maps
-// the plain RAM on each RAM configuration and ROM/mode write; the page goes
-// back over it.
-extern "C" void __real__Z15z80_OUT_handler8reg_pairh(reg_pair port, byte val);
-extern "C" void __wrap__Z15z80_OUT_handler8reg_pairh(reg_pair port, byte val) {
-  __real__Z15z80_OUT_handler8reg_pairh(port, val);
-  if ((port.b.h & 0x80) != 0 || (val & 0x80) == 0) return;
-  if ((val & 0x40) != 0) {
-    int page = (val & 4) != 0 ? val & 3 : PAGE_NONE;
-    if (page != PAGE_NONE && !bringPage(page, cpcpages_request)) {
-      page = PAGE_NONE;
-    }
-    pageMapped = (int8_t)page;
-  }
-  mapPage();
-}
-
-// ---------------------------------------------------------------------------
 // The machine
 // ---------------------------------------------------------------------------
 
 uint8_t *cpcmachine_ram(void) { return ram_shadow; }
+
+bool cpcmachine_is6128(void) { return CPC.model == 2; }
+
+void cpcmachine_setRoms(const CpcMachineRoms *roms) {
+  CPC.model = roms->is6128 ? 2 : 1;
+  // The core never writes through ROM pointers (writes go to the RAM
+  // underneath), so the const ROMs in flash can stand behind them.
+  pbROM = const_cast<byte *>(roms->os);
+  pbROMlo = pbROM;
+  pbROMhi = const_cast<byte *>(roms->basic);
+  pbExpansionROM = pbROMhi;
+  memmap_ROM[0] = pbROMhi;
+  memmap_ROM[7] = const_cast<byte *>(roms->amsdos);  // or none
+}
 
 void cpcmachine_init(const CpcMachineRoms *roms) {
   std::memset(&z80, 0, sizeof(z80));
@@ -205,8 +143,8 @@ void cpcmachine_init(const CpcMachineRoms *roms) {
   std::memset(memmap_ROM, 0, sizeof(memmap_ROM));
   std::memset(keyboard_matrix, 0xff, sizeof(keyboard_matrix));
 
-  CPC.model = 1;  // 664
-  CPC.ram_size = 64;
+  // A 664 has the second 64 KB too, as with a memory expansion.
+  CPC.ram_size = CPCMACHINE_RAM_SIZE / 1024;
   CPC.speed = DEF_SPEED_SETTING;
   CPC.jumpers = 0x1e;  // Amstrad, 50 Hz
   CPC.scr_bpp = 8;
@@ -221,25 +159,12 @@ void cpcmachine_init(const CpcMachineRoms *roms) {
   CPC.limit_speed = 1;
 
   pbRAM = ram_shadow;
-  // The core never writes through ROM pointers (writes go to the RAM
-  // underneath), so the const ROMs in flash can stand behind them.
-  pbROM = const_cast<byte *>(roms->os);
-  pbROMlo = pbROM;
-  pbROMhi = const_cast<byte *>(roms->basic);
-  pbExpansionROM = pbROMhi;
-  memmap_ROM[0] = pbROMhi;
-  if (roms->amsdos != nullptr) {
-    memmap_ROM[7] = const_cast<byte *>(roms->amsdos);
-  }
-
+  cpcmachine_setRoms(roms);
   emulator_init();
   cpcmachine_reset();
 }
 
-void cpcmachine_reset(void) {
-  resetPages();
-  emulator_reset();
-}
+void cpcmachine_reset(void) { emulator_reset(); }
 
 void ga_memory_manager();               // cap32.cpp
 extern t_drive *active_drive;           // fdc.cpp
@@ -248,6 +173,24 @@ extern dword read_status_delay;         // fdc.cpp
 bool cpcmachine_canSaveState(void) {
   if (FDC.phase == EXEC_PHASE) return false;
   return FDC.phase != CMD_PHASE || FDC.byte_count == 0;
+}
+
+// The second 64 KB in a saved state: a page of 16 KB is there if its bit in
+// pagesStored is set, else it is all zero. pageMapped is the page at &4000,
+// or PAGE_NONE: states saved by the RP2040's version have the RAM
+// configuration only there.
+#define PAGE_BYTES CPCMACHINE_PAGE_BYTES
+#define PAGE_COUNT 4
+#define PAGE_NONE -1
+static int8_t pageMapped;
+static byte pagesStored;
+
+static byte *extraPage(int page) {
+  return ram_shadow + 65536 + page * PAGE_BYTES;
+}
+
+static bool isZero(const byte *data, unsigned size) {
+  return data[0] == 0 && std::memcmp(data, data + 1, size - 1) == 0;
 }
 
 // One list for both directions, without pointers: those are set again from
@@ -288,42 +231,37 @@ unsigned cpcmachine_stateSize(void) {
   return stateBytes;
 }
 
-// The pages in use follow the fields, each through pageData.
+// The pages in use follow the fields.
 bool cpcmachine_saveState(CpcStateIo io) {
-  // Bring the file up to date, so that pagesStored names all in use.
-  int inRam = pageInRam;
-  if (inRam != PAGE_NONE && sumPage() != pageSum) {
-    if (!cpcpages_move(inRam, pageData, true)) return false;
-    pagesStored |= (byte)(1 << inRam);
-    pageSum = sumPage();
+  byte config = GateArray.RAM_config;
+  pageMapped = (config & 4) != 0 ? (int8_t)(config & 3) : PAGE_NONE;
+  pagesStored = 0;
+  for (int page = 0; page < PAGE_COUNT; page++) {
+    if (!isZero(extraPage(page), PAGE_BYTES)) pagesStored |= (byte)(1 << page);
   }
   byte unit = active_drive == driveB_p ? 1 : 0;
   bool ok = transferState(io, unit);
-  for (int page = 0; page < CPCPAGES_COUNT && ok; page++) {
-    if ((pagesStored & (1 << page)) == 0) continue;
-    ok = bringPage(page, cpcpages_move) && io(pageData, sizeof(pageData));
+  for (int page = 0; page < PAGE_COUNT && ok; page++) {
+    if ((pagesStored & (1 << page)) != 0) ok = io(extraPage(page), PAGE_BYTES);
   }
-  if (inRam != PAGE_NONE && !bringPage(inRam, cpcpages_move)) ok = false;
   return ok;
 }
 
 bool cpcmachine_loadState(CpcStateIo io) {
   byte unit = 0;
-  pageInRam = PAGE_NONE;
   if (!transferState(io, unit)) return false;
-  for (int page = 0; page < CPCPAGES_COUNT; page++) {
-    if ((pagesStored & (1 << page)) == 0) continue;
-    if (!io(pageData, sizeof(pageData)) ||
-        !cpcpages_move(page, pageData, true)) {
+  for (int page = 0; page < PAGE_COUNT; page++) {
+    if ((pagesStored & (1 << page)) == 0) {
+      std::memset(extraPage(page), 0, PAGE_BYTES);
+    } else if (!io(extraPage(page), PAGE_BYTES)) {
       return false;
     }
   }
-  if (pageMapped != PAGE_NONE && !bringPage(pageMapped, cpcpages_move)) {
-    return false;
+  if (pageMapped != PAGE_NONE) {
+    GateArray.RAM_config = (byte)(0xC4 | (pageMapped & 3));
   }
   active_drive = unit != 0 ? driveB_p : driveA_p;
   ga_memory_manager();
-  mapPage();
   cpcvideo_stateLoaded();
   PSG.FirstPeriod = true;  // the YM2149 gets the envelope's shape again
   return true;

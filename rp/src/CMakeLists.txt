@@ -170,8 +170,19 @@ add_custom_command(
     DEPENDS ${FRANK_CPC_SRC}/cap32/fdc.cpp
         ${CMAKE_CURRENT_LIST_DIR}/cpc/patch_fdc.cmake
     COMMENT "Patching frank-cpc fdc.cpp")
+# z80.cpp is compiled from a copy with 128 KB of RAM (cpc/patch_z80.cmake).
+set(CPC_PATCHED_Z80 ${CMAKE_CURRENT_BINARY_DIR}/cpc/z80.cpp)
+add_custom_command(
+    OUTPUT ${CPC_PATCHED_Z80}
+    COMMAND ${CMAKE_COMMAND}
+        -DZ80_SOURCE=${FRANK_CPC_SRC}/cap32/z80.cpp
+        -DZ80_PATCHED=${CPC_PATCHED_Z80}
+        -P ${CMAKE_CURRENT_LIST_DIR}/cpc/patch_z80.cmake
+    DEPENDS ${FRANK_CPC_SRC}/cap32/z80.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/cpc/patch_z80.cmake
+    COMMENT "Patching frank-cpc z80.cpp")
 set(CPC_CORE_SOURCES
-    ${FRANK_CPC_SRC}/cap32/z80.cpp
+    ${CPC_PATCHED_Z80}
     ${FRANK_CPC_SRC}/cap32/cap32.cpp
     ${FRANK_CPC_SRC}/cap32/psg.cpp
     ${CPC_PATCHED_FDC}
@@ -188,7 +199,6 @@ target_sources(${PROJECT_NAME} PRIVATE ${CPC_CORE_SOURCES} ${CPC_MACHINE_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/cpc/cpcinput.c
     ${CMAKE_CURRENT_LIST_DIR}/cpc/cpckeymap.c
     ${CMAKE_CURRENT_LIST_DIR}/cpc/cpcmenu.c
-    ${CMAKE_CURRENT_LIST_DIR}/cpc/cpcpages.c
     ${CMAKE_CURRENT_LIST_DIR}/cpc/cpcplug.c
     ${CMAKE_CURRENT_LIST_DIR}/cpc/cpcroms.c
     ${CMAKE_CURRENT_LIST_DIR}/cpc/cpcscreen.c
@@ -217,10 +227,6 @@ endif()
 # Measurement: z80.cpp's calls of crtc_cycle(int) go through cpchost.c,
 # which counts the time spent in the CRTC.
 target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--wrap=_Z10crtc_cyclei")
-# The Z80's OUTs go through cpcmachine.cpp, which maps the pages of a
-# 6128's second 64 KB.
-target_link_options(${PROJECT_NAME} PRIVATE
-    "-Wl,--wrap=_Z15z80_OUT_handler8reg_pairh")
 
 # Link libraries required for the project
 target_link_libraries(${PROJECT_NAME} PRIVATE

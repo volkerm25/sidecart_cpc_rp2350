@@ -1,6 +1,6 @@
 /**
  * File: cpctest.cpp
- * Description: Runs the CPC 664 (cpcmachine + the Caprice32 core) on the PC,
+ * Description: Runs the CPC 664 or 6128 (cpcmachine + the Caprice32 core) on the PC,
  * without hardware: prints the speed, the raster's timing (interrupts and
  * frames, in CPC microseconds), the Z80's state and the text screen, and
  * writes the last frame as a PPM picture (and cpctest the YM2149 registers
@@ -10,7 +10,7 @@
  * half the CPC's horizontal resolution).
  * License: GPL v3
  *
- *   cpctest <cpc664.rom> [frames] [out.ppm] [amsdos.rom|-] [text|-] [disc]
+ *   cpctest <cpc664.rom|cpc6128.rom> [frames] [out.ppm] [amsdos.rom|-] [text|-] [disc]
  *
  * text is typed from frame 100 on, one key every 9 frames (SHIFT first), as a German ST
  * keyboard sends it, through the firmware's key mapping; '|' is Return.
@@ -18,6 +18,9 @@
  * drive A; with text "-" the disc is started as the file menu starts it
  * (cpcdisk_autorun, typed by cpcautotype). CPCTEST_AUTORUN=1 starts it so
  * with text too, CPCTEST_TYPE_FRAME=n types text from frame n.
+ *
+ * CPCTEST_SWAP=n:disc puts another disc into drive A before frame n, as
+ * SPACE in the file menu does; more than one, separated by commas.
  *
  * CPCTEST_STATE=n saves the state after frame n (or the first one after it
  * where that can be done), runs on to the end, loads it and runs the same
@@ -277,7 +280,7 @@ static uint64_t machineHash(void) {
     const uint8_t *p = (const uint8_t *)data;
     for (size_t i = 0; i < size; i++) h = (h ^ p[i]) * 1099511628211ull;
   };
-  add(cpcmachine_ram(), 65536);
+  add(cpcmachine_ram(), CPCMACHINE_RAM_SIZE);
   CpcMachineRegs r;
   std::memset(&r, 0, sizeof(r));
   cpcmachine_getRegs(&r);
@@ -291,7 +294,7 @@ static uint64_t machineHash(void) {
 
 int main(int argc, char **argv) {
   if (argc < 2) {
-    std::fprintf(stderr, "usage: %s <cpc664.rom> [frames] [out.ppm] [amsdos.rom]\n",
+    std::fprintf(stderr, "usage: %s <cpc664.rom|cpc6128.rom> [frames] [out.ppm] [amsdos.rom]\n",
                  argv[0]);
     return 2;
   }
@@ -310,7 +313,8 @@ int main(int argc, char **argv) {
     }
   }
 
-  CpcMachineRoms roms = {rom.data(), rom.data() + 16384,
+  // A 6128's OS has &91 at &0006, a 664's &7B.
+  CpcMachineRoms roms = {rom[6] == 0x91, rom.data(), rom.data() + 16384,
                          amsdos.empty() ? nullptr : amsdos.data()};
   cpcmachine_init(&roms);
 #ifdef CPCTEST_REF
@@ -367,6 +371,21 @@ int main(int argc, char **argv) {
       cpcautotype_start(line);
     }
   }
+  std::map<int, std::string> swaps;
+  if (const char *env = std::getenv("CPCTEST_SWAP")) {
+    for (std::string list = env; !list.empty();) {
+      // A name may hold commas: the next one starts at ",<digits>:".
+      size_t colon = list.find(':');
+      size_t end = colon;
+      do {
+        end = list.find(',', end + 1);
+      } while (end != std::string::npos &&
+               (end + 1 == list.find_first_not_of("0123456789", end + 1) ||
+                list[list.find_first_not_of("0123456789", end + 1)] != ':'));
+      swaps[std::atoi(list.c_str())] = list.substr(colon + 1, end - colon - 1);
+      list = end == std::string::npos ? "" : list.substr(end + 1);
+    }
+  }
   const char *stateEnv = std::getenv("CPCTEST_STATE");
   const char *stateFile = std::getenv("CPCTEST_STATE_FILE");
   bool stateLoad = std::getenv("CPCTEST_STATE_LOAD") != nullptr;
@@ -374,6 +393,12 @@ int main(int argc, char **argv) {
   uint64_t firstHash = 0;
   bool secondRun = false;
   for (int i = 0; i < frames; i++) {
+    auto swap = swaps.find(i);
+    if (swap != swaps.end()) {
+      const char *error = cpcdisk_insert(swap->second.c_str());
+      std::printf("frame %d: %s: %s\n", i, swap->second.c_str(),
+                  error ? error : "inserted");
+    }
     uint8_t matrix[CPCKEYMAP_LINES];
     if (cpcautotype_frame(matrix)) {
       cpcmachine_setKeys(matrix);

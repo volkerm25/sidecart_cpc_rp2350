@@ -21,7 +21,6 @@
 #include "cpcinput.h"
 #include "cpcmenu.h"
 #include "cpcmachine.h"
-#include "cpcpages.h"
 #include "cpcroms.h"
 #include "constants.h"
 #include "debug.h"
@@ -144,7 +143,6 @@ static void emul_serviceFor(uint32_t ms) {
   while (absolute_time_diff_us(get_absolute_time(), until) > 0) {
     chandler_loop();
     cpcdisk_poll();
-    cpcpages_poll();
   }
 }
 
@@ -265,8 +263,8 @@ void cmdCpc(const char *arg) {
                        ? (uint32_t)(CPCHOST_WINDOW_FRAMES * 10000000ULL /
                                     st.lastWindowUs)
                        : 0;
-  snprintf(line, sizeof(line), "%s, OS in %s, F%lu, MODE %u\n",
-           cpcroms_status(), st.osInRam ? "RAM" : "flash",
+  snprintf(line, sizeof(line), "CPC %s, OS in %s, F%lu, MODE %u\n",
+           cpcmachine_is6128() ? "6128" : "664", st.osInRam ? "RAM" : "flash",
            (unsigned long)st.frames, st.mode);
   term_printString(line);
   snprintf(line, sizeof(line), "PC %04X SP %04X AF %04X HL %04X IM%u\n",
@@ -685,7 +683,9 @@ void emul_start() {
   // Start the CPC core on core 1, if the SD card or the flash has its
   // ROMs. Before the menu, which shows what the ROM loader found (and
   // cpcroms_status why it did not start).
-  (void)cpchost_start();
+  SettingsConfigEntry *model =
+      settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_MODEL);
+  (void)cpchost_start(model == NULL || atoi(model->value) != 664);
 
   // 7. Now complete the terminal emulator initialization
   // The terminal emulator is used to interact with the user to configure the
@@ -716,7 +716,6 @@ void emul_start() {
     chandler_loop();
     // The CPC's disc drive (core 1 waits for its tracks) and file menu.
     cpcdisk_poll();
-    cpcpages_poll();
     cpcinput_poll();
     cpcmenu_poll();
     if (chandler_consumeStBoot()) {

@@ -38,8 +38,13 @@ typedef struct {
 
 // Bring the ROMs from the SD card (cpcroms), cold-start the CPC and start
 // emulating it on core 1. Call once. False, with nothing started, when
-// there are no usable ROMs (cpcroms_status says why).
-bool cpchost_start(void);
+// there are no usable ROMs (cpcroms_status says why). prefer6128 chooses the
+// machine when the ROMs of both are there.
+bool cpchost_start(bool prefer6128);
+
+// Core 0, while the CPC is paused: change between 6128 and 664. The CPC is
+// reset when it goes on. False if the other one's ROM is not there.
+bool cpchost_switchModel(void);
 
 // Hold core 1 in reset. Call before anything that writes the flash or
 // leaves this app: core 1 executes from flash (XIP), which a flash write

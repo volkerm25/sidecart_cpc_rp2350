@@ -26,14 +26,15 @@ MEMORY
     /* The Pico 2 W has 4 MB of flash; this firmware uses the first 2 MB. */
     FLASH(rx) : ORIGIN = 0x10000000, LENGTH = 1024k
     ROM_TEMP(rw) : ORIGIN = 0x10100000, LENGTH = 128k /* Store the 128KB ROM loaded here */
-    /* The CPC's ROMs (cpc/cpcroms.c), copied from the SD card: OS, BASIC
-       and AMSDOS (16 KB each), then a 4 KB descriptor sector. The top
-       52 KB of ROM_TEMP, whose image for the ST must end below these and the
-       expansion ROMs (see the ASSERT after .rom_temp). */
-    CPCROMS_FLASH(r) : ORIGIN = 0x10113000, LENGTH = 52k
+    /* The CPC's ROMs (cpc/cpcroms.c), copied from the SD card: OS and BASIC
+       of the 664 and of the 6128 and AMSDOS (16 KB each), then a 4 KB
+       descriptor sector. */
+    CPCROMS_FLASH(r) : ORIGIN = 0x10120000, LENGTH = 84k
 
     /* Expansion ROMs for the CPC (cpc/cpcroms.c), four of 16 KB, copied from
-       the SD card when one is chosen in the file menu. */
+       the SD card when one is chosen in the file menu. They lie in ROM_TEMP,
+       whose image for the ST must end below them (see the ASSERT after
+       .rom_temp). */
     CPCPLUG_FLASH(r) : ORIGIN = 0x10103000, LENGTH = 64k
 
     CONFIG_FLASH(rwx): ORIGIN = 0x101E0000, LENGTH = 4K /* The app's settings */

@@ -17,7 +17,6 @@
 #include "cpccrtc.h"
 #include "cpcdisk.h"
 #include "cpcmachine.h"
-#include "cpcpages.h"
 #include "cpcplug.h"
 #include "cpcroms.h"
 #include "cpcscreen.h"
@@ -126,10 +125,11 @@ static void core1Main(void) {
   }
 }
 
-bool cpchost_start(void) {
+bool cpchost_start(bool prefer6128) {
   // Core 1 is not running yet: the CPC's RAM is free to read the ROMs
   // through.
-  if (!cpcroms_load(cpcmachine_ram(), 65536, &roms)) return false;
+  if (!cpcroms_load(cpcmachine_ram(), CPCMACHINE_RAM_SIZE)) return false;
+  if (!cpcroms_get(prefer6128, &roms)) (void)cpcroms_get(!prefer6128, &roms);
   cpcscreen_init();
   cpcvideo_setHooks(cpcscreen_postLine, cpcscreen_postFrameEnd);
   multicore_launch_core1(core1Main);
@@ -154,11 +154,23 @@ void cpchost_setPaused(bool paused) {
   absolute_time_t until = make_timeout_time_ms(1000);
   while (!pausedNow && absolute_time_diff_us(get_absolute_time(), until) > 0) {
     cpcdisk_poll();
-    cpcpages_poll();
   }
   // Let the converter take the lines core 1 posted before it stopped.
   while (multicore_fifo_rvalid()) tight_loop_contents();
   if (pausedNow) cpcsound_silence();
+}
+
+static bool setModel(bool is6128) {
+  if (is6128 == cpcmachine_is6128()) return true;
+  if (!cpcroms_get(is6128, &roms)) return false;
+  cpcmachine_setRoms(&roms);
+  return true;
+}
+
+bool cpchost_switchModel(void) {
+  if (!pausedNow || !setModel(!cpcmachine_is6128())) return false;
+  cpchost_reset(NULL);
+  return true;
 }
 
 void cpchost_reset(const char *type) {
@@ -192,7 +204,8 @@ const char *cpchost_plugRoms(const char *name) {
 // Saved states: a header, then the state as cpcmachine writes it.
 // ---------------------------------------------------------------------------
 
-#define STATE_MAGIC "CPCSTAT1"
+#define STATE_MAGIC "CPCSTAT1"       // of a 664
+#define STATE_MAGIC_6128 "CPCST612"  // of a 6128
 #define STATE_TEMPORARY CPC_FOLDER "/states/state.tmp"
 
 typedef struct {
@@ -228,7 +241,6 @@ static bool pauseForSaving(void) {
     while (frameCount == frames &&
            absolute_time_diff_us(get_absolute_time(), until) > 0) {
       cpcdisk_poll();
-      cpcpages_poll();
     }
   }
   return false;
@@ -237,7 +249,8 @@ static bool pauseForSaving(void) {
 const char *cpchost_saveState(const char *path, const char *discName) {
   StateHeader header;
   memset(&header, 0, sizeof(header));
-  memcpy(header.magic, STATE_MAGIC, sizeof(header.magic));
+  memcpy(header.magic, cpcmachine_is6128() ? STATE_MAGIC_6128 : STATE_MAGIC,
+         sizeof(header.magic));
   snprintf(header.disc, sizeof(header.disc), "%s", discName);
   FIL file;
   if (f_open(&file, STATE_TEMPORARY, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) {
@@ -269,6 +282,10 @@ const char *cpchost_saveState(const char *path, const char *discName) {
   return NULL;
 }
 
+static bool isFor6128(const StateHeader *header) {
+  return memcmp(header->magic, STATE_MAGIC_6128, sizeof(header->magic)) == 0;
+}
+
 // Open path and read its header; on success the file stays open.
 static const char *openState(const char *path, FIL *file,
                              StateHeader *header) {
@@ -279,7 +296,8 @@ static const char *openState(const char *path, FIL *file,
   if (result != FR_OK) return "Cannot open the state file";
   stateFile = file;
   if (!stateRead(header, sizeof(*header)) ||
-      memcmp(header->magic, STATE_MAGIC, sizeof(header->magic)) != 0 ||
+      (memcmp(header->magic, STATE_MAGIC, sizeof(header->magic)) != 0 &&
+       !isFor6128(header)) ||
       f_size(file) != sizeof(*header) + header->size) {
     f_close(file);
     return "Not a saved state";
@@ -287,7 +305,7 @@ static const char *openState(const char *path, FIL *file,
   header->disc[CPCHOST_NAME_SIZE - 1] = '\0';
   // The size this build reads, and up to four pages.
   unsigned size = cpcmachine_stateSize();
-  if (header->size < size || (header->size - size) % CPCPAGES_BYTES != 0) {
+  if (header->size < size || (header->size - size) % CPCMACHINE_PAGE_BYTES != 0) {
     f_close(file);
     return "State from another version";
   }
@@ -315,6 +333,13 @@ const char *cpchost_loadState(const char *path) {
     cpchost_setPaused(false);
     f_close(&file);
     return "The CPC does not stop";
+  }
+  // The state's machine, whichever is running.
+  if (!setModel(isFor6128(&header))) {
+    cpchost_setPaused(false);
+    f_close(&file);
+    return isFor6128(&header) ? "This state needs cpc6128.rom"
+                              : "This state needs cpc664.rom";
   }
   bool ok = cpcmachine_loadState(stateRead);
   cpcautotype_start("");

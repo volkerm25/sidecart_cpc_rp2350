@@ -11,9 +11,13 @@ OUT=$HERE/build
 mkdir -p "$OUT"
 FLAGS=(-std=c++17 -O2 -DLSB_FIRST=1 -I"$ROOT/rp/src/cpc/shim" -I"$ROOT/rp/src/cpc"
        -I"$CORE/cap32" -I"$CORE")
-for f in z80 cap32 crtc psg disk asic tape; do
+for f in cap32 crtc psg disk asic tape; do
   g++ "${FLAGS[@]}" -w -c "$CORE/cap32/$f.cpp" -o "$OUT/$f.o"
 done
+# z80.cpp with 128 KB of RAM, as in the firmware.
+cmake -DZ80_SOURCE="$CORE/cap32/z80.cpp" -DZ80_PATCHED="$OUT/z80.cpp" \
+      -P "$ROOT/rp/src/cpc/patch_z80.cmake"
+g++ "${FLAGS[@]}" -w -c "$OUT/z80.cpp" -o "$OUT/z80.o"
 # fdc.cpp with its tracks from cpcdisk, as in the firmware.
 cmake -DFDC_SOURCE="$CORE/cap32/fdc.cpp" -DFDC_PATCHED="$OUT/fdc.cpp" \
       -P "$ROOT/rp/src/cpc/patch_fdc.cmake"
@@ -33,11 +37,9 @@ gcc -std=c11 -O2 -Wall -Wextra -I"$ROOT/rp/src/cpc" \
 gcc -std=c11 -O2 -Wall -Wextra -I"$ROOT/rp/src/cpc" \
     -c "$ROOT/rp/src/cpc/cpcplug.c" -o "$OUT/cpcplug.o"
 gcc -std=c11 -O2 -Wall -Wextra -DCPC_HOST_TEST -I"$ROOT/rp/src/cpc" \
-    -c "$ROOT/rp/src/cpc/cpcpages.c" -o "$OUT/cpcpages.o"
-gcc -std=c11 -O2 -Wall -Wextra -DCPC_HOST_TEST -I"$ROOT/rp/src/cpc" \
     -c "$ROOT/rp/src/cpc/cpcsound.c" -o "$OUT/cpcsound.o"
-COMMON=("$OUT"/{z80,cap32,psg,fdc,disk,asic,tape,cpcmachine,cpckeymap,cpcdisk,cpcautotype,cpcpages,cpcplug}.o)
-WRAP=-Wl,--wrap=_Z10crtc_cyclei,--wrap=_Z15z80_OUT_handler8reg_pairh
+COMMON=("$OUT"/{z80,cap32,psg,fdc,disk,asic,tape,cpcmachine,cpckeymap,cpcdisk,cpcautotype,cpcplug}.o)
+WRAP=-Wl,--wrap=_Z10crtc_cyclei
 g++ "${FLAGS[@]}" -Wall -DCPC_HOST_TEST "$HERE/cpctest.cpp" "${COMMON[@]}" \
     "$OUT/cpccrtc.o" "$OUT/cpcscreen.o" "$OUT/cpcsound.o" \
     $WRAP -o "$OUT/cpctest"
