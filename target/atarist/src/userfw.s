@@ -66,7 +66,7 @@
 	include inc/tos.s
 
 ; Bottom border (see the top).
-OVS_HOLD_NOPS		equ 26		; 60 Hz this long (4 cycles each)
+OVS_HOLD_NOPS		equ 22		; 60 Hz this long (4 cycles each)
 OVS_WAIT_LOOPS		equ 320		; about 12 lines, then give up
 SHIFTER_LINES		equ 200		; lines the Shifter displays by itself
 
@@ -698,19 +698,28 @@ ovs_vbl:
 ; switch to 60 Hz for a moment: the 50 Hz end of the picture is not seen
 ; and the Shifter goes on into the bottom border. The 60 Hz must last past
 ; about cycle 500 of the line, where the Shifter looks for the end (measured:
-; 12 NOPs left the border closed in many frames, 26 in none).
+; 12 NOPs left the border closed in many frames, 26 in none), and must be
+; over before the next line starts, at 60 Hz about cycle 52 (36 on an STE):
+; that line would be fetched 2 bytes longer, and the Shifter, which counts
+; the words of the four bitplanes, could stay one word off from then on:
+; shifted objects in wrong colours. By the cycle count, 22 NOPs go back to
+; 50 Hz at cycle 4 to 24 of the next line.
 ; The screens start on 256-byte boundaries and line 199 ends at offset
 ; $7D00 (200 * 160); from the end of line 198 on, that is the first time
 ; the video counter's low byte is 0 (it stands still in the border to the
 ; right of each line). A single byte cannot be read torn, and the base
 ; register need not be known (it may already hold the next screen). A
-; handler that never sees it leaves the border closed this frame.
+; handler that never sees it leaves the border closed this frame. So does
+; one that finds it 0 at once: another interrupt held it up past the end of
+; line 199, and how far is unknown, so its 60 Hz could reach the next line.
 ovs_timerb:
 	move.w	#$2700, sr
 	movem.l	d0/a0, -(sp)
 	clr.b	MFP_TBCR.w		; armed again at the next VBL
 	lea	VIDEO_COUNT_LOW.w, a0
 	move.w	#OVS_WAIT_LOOPS, d0
+	tst.b	(a0)
+	beq.s	.missed			; too late
 .wait:
 	tst.b	(a0)
 	dbeq	d0, .wait
